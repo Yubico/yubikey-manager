@@ -16,7 +16,7 @@ ykman = { version = "1.0.0-beta.0.dev.0", path = "crates/ykman", default-feature
 # Cryptography
 aes = "0.8"
 aes-gcm = "0.10"
-cbc = { version = "0.1", features = ["alloc"] }
+cbc = { version = "0.2", features = ["alloc"] }
 cipher = "0.4"
 cmac = "0.7"
 des = "0.8"
