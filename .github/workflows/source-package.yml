@@ -28,7 +28,7 @@ jobs:
           echo "UV_BUILD_CONSTRAINT=$RUNNER_TEMP/build-constraints.txt" >> "$GITHUB_ENV"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
@@ -54,7 +54,7 @@ jobs:
           cache-save-if: ${{ github.event_name == 'push' }}
 
       - name: Install cargo-deny
-        uses: taiki-e/install-action@4a76afe23f9e08d2d9550fb56e556444e8611d21 # v2.90.4
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-deny
 
