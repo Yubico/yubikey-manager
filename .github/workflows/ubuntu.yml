@@ -49,7 +49,7 @@ jobs:
           version: ${{ env.ZIG_VERSION }}
 
       - name: Install cargo plugins
-        uses: taiki-e/install-action@4a76afe23f9e08d2d9550fb56e556444e8611d21 # v2.90.4
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-zigbuild@${{ env.CARGO_ZIGBUILD_VERSION }}
 
@@ -117,7 +117,7 @@ jobs:
           cache-save-if: ${{ github.event_name == 'push' }}
 
       - name: Install cargo-about
-        uses: taiki-e/install-action@4a76afe23f9e08d2d9550fb56e556444e8611d21 # v2.90.4
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-about
 
