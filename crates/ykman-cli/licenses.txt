@@ -1,6 +1,6 @@
 Third-party licenses for ykman
 ================================
-Apache License 2.0 (244 crates)
+Apache License 2.0 (261 crates)
 MIT License (32 crates)
 BSD 3-Clause "New" or "Revised" License (3 crates)
 Mozilla Public License 2.0 (2 crates)
@@ -874,29 +874,46 @@ Software.
 --------------------------------------------------------------------------------
 Apache License 2.0 (Apache-2.0)
 Used by:
-  - windows-collections 0.3.2
+  - windows-collections 0.101.0
+  - windows-core 0.101.0
   - windows-core 0.62.2
-  - windows-future 0.3.2
+  - windows-future 0.101.0
+  - windows-implement 0.101.0
   - windows-implement 0.60.2
+  - windows-interface 0.101.0
   - windows-interface 0.59.3
   - windows-link 0.101.0
   - windows-link 0.2.1
-  - windows-numerics 0.3.1
+  - windows-numerics 0.101.0
+  - windows-reference 0.101.0
+  - windows-result 0.101.0
   - windows-result 0.4.1
+  - windows-strings 0.101.0
   - windows-strings 0.5.1
   - windows-sys 0.101.0
   - windows-sys 0.48.0
+  - windows-sys 0.52.0
   - windows-sys 0.61.2
   - windows-targets 0.48.5
-  - windows-threading 0.2.1
-  - windows 0.62.2
+  - windows-targets 0.52.6
+  - windows-threading 0.101.0
+  - windows-time 0.101.0
+  - windows 0.101.0
   - windows_aarch64_gnullvm 0.48.5
+  - windows_aarch64_gnullvm 0.52.6
   - windows_aarch64_msvc 0.48.5
+  - windows_aarch64_msvc 0.52.6
   - windows_i686_gnu 0.48.5
+  - windows_i686_gnu 0.52.6
+  - windows_i686_gnullvm 0.52.6
   - windows_i686_msvc 0.48.5
+  - windows_i686_msvc 0.52.6
   - windows_x86_64_gnu 0.48.5
+  - windows_x86_64_gnu 0.52.6
   - windows_x86_64_gnullvm 0.48.5
+  - windows_x86_64_gnullvm 0.52.6
   - windows_x86_64_msvc 0.48.5
+  - windows_x86_64_msvc 0.52.6
 --------------------------------------------------------------------------------
                                  Apache License
                            Version 2.0, January 2004
