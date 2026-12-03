@@ -1,7 +1,7 @@
 //! Reading and writing OATH credentials in PSKC (RFC 6030) files.
 
 use aes::cipher::block_padding::Pkcs7;
-use aes::cipher::{BlockDecryptMut, BlockEncryptMut, KeyIvInit};
+use aes::cipher::{BlockModeDecrypt, BlockModeEncrypt, KeyIvInit};
 use anyhow::{Result, anyhow, bail};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
@@ -174,7 +174,7 @@ fn encrypt(key: &[u8], plaintext: &[u8]) -> Result<Vec<u8>> {
     getrandom::fill(&mut data).map_err(|e| anyhow!("Failed to generate random: {e}"))?;
     let encryptor = cbc::Encryptor::<aes::Aes128>::new_from_slices(key, &data)
         .map_err(|_| anyhow!("Invalid PSKC encryption key length."))?;
-    data.extend(encryptor.encrypt_padded_vec_mut::<Pkcs7>(plaintext));
+    data.extend(encryptor.encrypt_padded_vec::<Pkcs7>(plaintext));
     Ok(data)
 }
 
@@ -184,7 +184,7 @@ fn decrypt(algorithm: &str, key: &[u8], data: &[u8]) -> Result<Zeroizing<Vec<u8>
             let (iv, ciphertext) = data.split_at(16);
             cbc::Decryptor::<$cipher>::new_from_slices(key, iv)
                 .map_err(|_| anyhow!(DECRYPT_FAILED))?
-                .decrypt_padded_vec_mut::<Pkcs7>(ciphertext)
+                .decrypt_padded_vec::<Pkcs7>(ciphertext)
                 .map_err(|_| anyhow!(DECRYPT_FAILED))?
         }};
     }

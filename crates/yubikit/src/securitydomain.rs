@@ -41,7 +41,7 @@ use std::fmt;
 
 use aes::Aes128;
 use cbc::Encryptor as CbcEncryptor;
-use cipher::{BlockEncryptMut, KeyIvInit};
+use cipher::{BlockModeEncrypt, KeyIvInit};
 use zeroize::Zeroize;
 
 use thiserror::Error;
@@ -394,7 +394,7 @@ fn int2asn1(value: &[u8]) -> Vec<u8> {
 fn encrypt_cbc(key: &[u8], data: &[u8], iv: &[u8; 16]) -> Vec<u8> {
     let encryptor =
         CbcEncryptor::<Aes128>::new_from_slices(key, iv).expect("AES-CBC key/iv size mismatch");
-    encryptor.encrypt_padded_vec_mut::<cipher::block_padding::NoPadding>(data)
+    encryptor.encrypt_padded_vec::<cipher::block_padding::NoPadding>(data)
 }
 
 /// AES-CBC encrypt with zero IV.

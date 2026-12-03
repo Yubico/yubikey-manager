@@ -14,12 +14,12 @@ yubikit = { version = "1.0.0-beta.0.dev.0", path = "crates/yubikit", default-fea
 ykman = { version = "1.0.0-beta.0.dev.0", path = "crates/ykman", default-features = false }
 
 # Cryptography
-aes = "0.8"
-aes-gcm = "0.10"
-cbc = { version = "0.1", features = ["alloc"] }
-cipher = "0.4"
-cmac = "0.7"
-des = "0.8"
+aes = "0.9"
+aes-gcm = "0.11"
+cbc = { version = "0.2", features = ["alloc"] }
+cipher = "0.5"
+cmac = "0.8"
+des = "0.9"
 ecdsa = "0.17"
 ed25519-dalek = "3"
 elliptic-curve = { version = "0.14.3", features = ["sec1"] }

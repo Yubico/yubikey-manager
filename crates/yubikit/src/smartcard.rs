@@ -24,7 +24,7 @@ use crate::core::{Transport, Version};
 use aes::Aes128;
 use cbc::Decryptor as CbcDecryptor;
 use cbc::Encryptor as CbcEncryptor;
-use cipher::{BlockDecryptMut, BlockEncryptMut, KeyInit, KeyIvInit};
+use cipher::{BlockCipherEncrypt, BlockModeDecrypt, BlockModeEncrypt, KeyInit, KeyIvInit};
 use cmac::{Cmac, Mac};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
@@ -1367,7 +1367,7 @@ fn calculate_mac_inner(
     chain: &[u8],
     message: &[u8],
 ) -> Result<([u8; 16], [u8; 8]), ScpError> {
-    let mut mac = <Cmac<Aes128> as Mac>::new_from_slice(key)
+    let mut mac = <Cmac<Aes128> as KeyInit>::new_from_slice(key)
         .map_err(|e| ScpError::CryptoInit(e.to_string()))?;
     mac.update(chain);
     mac.update(message);
@@ -1378,13 +1378,12 @@ fn calculate_mac_inner(
 }
 
 fn derive_iv(key: &[u8], counter: u32, response: bool) -> Result<[u8; 16], ScpError> {
-    let mut cipher =
-        Aes128::new_from_slice(key).map_err(|e| ScpError::CryptoInit(e.to_string()))?;
+    let cipher = Aes128::new_from_slice(key).map_err(|e| ScpError::CryptoInit(e.to_string()))?;
     let mut iv_input = [0u8; 16];
     iv_input[0] = if response { 0x80 } else { 0x00 };
     iv_input[12..16].copy_from_slice(&counter.to_be_bytes());
     let mut iv_block = iv_input.into();
-    cipher.encrypt_block_mut(&mut iv_block);
+    cipher.encrypt_block(&mut iv_block);
     Ok(iv_block.into())
 }
 
@@ -1397,7 +1396,7 @@ fn aes_cbc_encrypt(
     let iv = derive_iv(key, counter, response)?;
     let encryptor =
         Aes128CbcEnc::new_from_slices(key, &iv).map_err(|e| ScpError::CryptoInit(e.to_string()))?;
-    Ok(encryptor.encrypt_padded_vec_mut::<cipher::block_padding::NoPadding>(plaintext))
+    Ok(encryptor.encrypt_padded_vec::<cipher::block_padding::NoPadding>(plaintext))
 }
 
 fn aes_cbc_decrypt(
@@ -1410,12 +1409,12 @@ fn aes_cbc_decrypt(
     let decryptor =
         Aes128CbcDec::new_from_slices(key, &iv).map_err(|e| ScpError::CryptoInit(e.to_string()))?;
     decryptor
-        .decrypt_padded_vec_mut::<cipher::block_padding::NoPadding>(ciphertext)
+        .decrypt_padded_vec::<cipher::block_padding::NoPadding>(ciphertext)
         .map_err(|e| ScpError::CryptoError(e.to_string()))
 }
 
 fn aes_cmac(key: &[u8], data: &[u8]) -> Result<[u8; 16], ScpError> {
-    let mut mac = <Cmac<Aes128> as Mac>::new_from_slice(key)
+    let mut mac = <Cmac<Aes128> as KeyInit>::new_from_slice(key)
         .map_err(|e| ScpError::CryptoInit(e.to_string()))?;
     mac.update(data);
     Ok(mac.finalize().into_bytes().into())
