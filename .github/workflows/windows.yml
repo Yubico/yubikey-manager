@@ -161,9 +161,23 @@ jobs:
           cargo test --locked --workspace --exclude yubikit-pyo3 --all-features --lib --bins \
             -- --test-threads="$NUMBER_OF_PROCESSORS"
 
+  signing-tag:
+    if: ${{ startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-latest
+    outputs:
+      is-rc: ${{ steps.tag.outputs.is-rc }}
+    steps:
+      - name: Check release candidate tag format
+        id: tag
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" =~ ^refs/tags/[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta)\.[0-9]+)?-rc\.[0-9]+$ ]]; then
+            echo "is-rc=true" >> "$GITHUB_OUTPUT"
+          fi
+
   sign-exe:
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') && needs.build.result != 'skipped' }}
-    needs: [build]
+    if: ${{ !cancelled() && needs.signing-tag.outputs.is-rc == 'true' && needs.build.result != 'skipped' }}
+    needs: [build, signing-tag]
     outputs:
       architectures: ${{ steps.prepare.outputs.architectures }}
     # Scribe's job events can cross submissions for the same tag.
@@ -172,15 +186,6 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
-      - name: Check tag format
-        run: |
-          if [[ "${GITHUB_REF}" =~ ^refs/tags/[0-9]+\.[0-9]+\.[0-9]+-(alpha|beta|rc)\.[0-9]+$ ]]; then
-            echo "Tag matches format"
-          else
-            echo "Invalid tag format"
-            exit 1
-          fi
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Download successful builds
