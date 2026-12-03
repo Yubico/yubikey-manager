@@ -47,6 +47,10 @@ require modifications to the Python wrapper as well.
 
     $ sudo dnf install gcc pkgconf-pkg-config pcsc-lite pcsc-lite-devel systemd-devel dbus-devel
 
+==== Linux (SUSE-based distributions)
+
+    $ sudo zypper install gcc pkg-config pcsc-lite pcsc-lite-devel systemd-devel dbus-1-devel
+
 ==== macOS
 
 Install the Xcode Command Line Tools:
