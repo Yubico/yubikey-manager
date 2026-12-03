@@ -301,16 +301,18 @@ fn verify_certificate_signature(cert: &Certificate, parent: &Certificate) -> Res
     use ed25519_dalek::Verifier;
     use elliptic_curve::pkcs8::DecodePublicKey;
     use p256::ecdsa::signature::hazmat::PrehashVerifier;
-    use pkcs8::DecodePublicKey as _;
     use sha2::{Digest, Sha256, Sha384, Sha512};
 
-    let algorithm = cert.signature_algorithm.oid.to_string();
-    let message = cert.tbs_certificate.to_der()?;
+    let algorithm = cert.signature_algorithm().oid.to_string();
+    let message = cert.tbs_certificate().to_der()?;
     let signature = cert
-        .signature
+        .signature()
         .as_bytes()
         .ok_or_else(|| anyhow!("Invalid certificate signature bit string"))?;
-    let public_key = parent.tbs_certificate.subject_public_key_info.to_der()?;
+    let public_key = parent
+        .tbs_certificate()
+        .subject_public_key_info()
+        .to_der()?;
 
     if algorithm == "1.3.101.112" {
         let key = ed25519_dalek::VerifyingKey::from_public_key_der(&public_key)?;
@@ -344,14 +346,23 @@ fn verify_certificate_signature(cert: &Certificate, parent: &Certificate) -> Res
             }
         }
         _ => {
-            let key = rsa::RsaPublicKey::from_public_key_der(&public_key)?;
-            let padding = match algorithm.as_str() {
-                "1.2.840.113549.1.1.11" => rsa::Pkcs1v15Sign::new::<sha2_legacy::Sha256>(),
-                "1.2.840.113549.1.1.12" => rsa::Pkcs1v15Sign::new::<sha2_legacy::Sha384>(),
-                "1.2.840.113549.1.1.13" => rsa::Pkcs1v15Sign::new::<sha2_legacy::Sha512>(),
+            use rsa::pkcs1v15::{Signature, VerifyingKey};
+            let signature = Signature::try_from(signature)?;
+            match algorithm.as_str() {
+                "1.2.840.113549.1.1.11" => {
+                    VerifyingKey::<Sha256>::from_public_key_der(&public_key)?
+                        .verify_prehash(&digest, &signature)
+                }
+                "1.2.840.113549.1.1.12" => {
+                    VerifyingKey::<Sha384>::from_public_key_der(&public_key)?
+                        .verify_prehash(&digest, &signature)
+                }
+                "1.2.840.113549.1.1.13" => {
+                    VerifyingKey::<Sha512>::from_public_key_der(&public_key)?
+                        .verify_prehash(&digest, &signature)
+                }
                 _ => unreachable!(),
-            };
-            key.verify(padding, &digest, signature)?;
+            }?;
         }
     }
     Ok(())
@@ -371,12 +382,12 @@ fn verified_scp11_public_key(certs: &[Vec<u8>], ca_cert: Option<&[u8]>) -> Resul
         for (index, der) in certs.iter().enumerate() {
             let cert = Certificate::from_der(der)
                 .with_context(|| format!("Invalid SCP certificate at chain index {index}"))?;
-            if cert.tbs_certificate.issuer != parent.tbs_certificate.subject {
+            if cert.tbs_certificate().issuer() != parent.tbs_certificate().subject() {
                 return Err(anyhow!(
                     "SCP certificate chain verification failed at index {index}: issuer mismatch"
                 ));
             }
-            if cert.signature_algorithm != cert.tbs_certificate.signature {
+            if cert.signature_algorithm() != cert.tbs_certificate().signature() {
                 return Err(anyhow!(
                     "SCP certificate chain verification failed at index {index}: signature algorithm mismatch"
                 ));
@@ -527,6 +538,7 @@ fn extract_ec_private_key(der: &[u8]) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use x509_cert::der::Tagged;
     use yubikit::core::{Connection, Version};
     use yubikit::device::{DeviceError, ReinsertStatus};
     use yubikit::fido::FidoConnection;
@@ -553,6 +565,26 @@ mod tests {
         ykman::pki::pem_decode(include_str!("../tests/fixtures/ec_p256_cert.pem")).unwrap()
     }
 
+    // Work on DER fields so tests can create certificates with inconsistent signatures.
+    fn modify_cert(
+        cert: &Certificate,
+        modify: impl FnOnce(&mut [x509_cert::der::asn1::Any], &mut [x509_cert::der::asn1::Any]),
+    ) -> Certificate {
+        use x509_cert::der::asn1::Any;
+        let mut fields = Vec::<Any>::from_der(&cert.to_der().unwrap()).unwrap();
+        let mut tbs = fields[0].decode_as::<Vec<Any>>().unwrap();
+        modify(&mut fields, &mut tbs);
+        fields[0] = Any::encode_from(&tbs).unwrap();
+        Certificate::from_der(&fields.to_der().unwrap()).unwrap()
+    }
+
+    fn change_serial(cert: &Certificate) -> Certificate {
+        modify_cert(cert, |_, tbs| {
+            let index = usize::from(tbs[0].tag().is_context_specific());
+            tbs[index] = x509_cert::der::asn1::Any::encode_from(&123u32).unwrap();
+        })
+    }
+
     #[test]
     fn verifies_rustcrypto_certificate_signatures() {
         for pem in [
@@ -562,8 +594,7 @@ mod tests {
         ] {
             let cert = Certificate::from_der(&ykman::pki::pem_decode(pem).unwrap()).unwrap();
             verify_certificate_signature(&cert, &cert).unwrap();
-            let mut tampered = cert.clone();
-            tampered.tbs_certificate.serial_number = 123u32.into();
+            let tampered = change_serial(&cert);
             assert!(verify_certificate_signature(&tampered, &cert).is_err());
         }
     }
@@ -572,36 +603,48 @@ mod tests {
     fn verifies_ed25519_certificate_signatures() {
         use ed25519_dalek::Signer;
         use ed25519_dalek::pkcs8::EncodePublicKey;
-        use x509_cert::der::asn1::BitString;
-        use x509_cert::spki::SubjectPublicKeyInfoOwned;
+        use x509_cert::der::asn1::{Any, BitString};
+        use x509_cert::spki::AlgorithmIdentifierOwned;
 
         let key = ed25519_dalek::SigningKey::from_bytes(&[7; 32]);
-        let mut cert = Certificate::from_der(&unrelated_ca()).unwrap();
-        cert.signature_algorithm.oid = "1.3.101.112".parse().unwrap();
-        cert.signature_algorithm.parameters = None;
-        cert.tbs_certificate.signature = cert.signature_algorithm.clone();
-        cert.tbs_certificate.subject_public_key_info = SubjectPublicKeyInfoOwned::from_der(
-            key.verifying_key().to_public_key_der().unwrap().as_bytes(),
-        )
-        .unwrap();
-        let signature = key.sign(&cert.tbs_certificate.to_der().unwrap());
-        cert.signature = BitString::from_bytes(&signature.to_bytes()).unwrap();
+        let cert = Certificate::from_der(&unrelated_ca()).unwrap();
+        let cert = modify_cert(&cert, |fields, tbs| {
+            let index = usize::from(tbs[0].tag().is_context_specific());
+            fields[1] = Any::encode_from(&AlgorithmIdentifierOwned {
+                oid: "1.3.101.112".parse().unwrap(),
+                parameters: None,
+            })
+            .unwrap();
+            tbs[index + 1] = fields[1].clone();
+            tbs[index + 5] =
+                Any::from_der(key.verifying_key().to_public_key_der().unwrap().as_bytes()).unwrap();
+            let signature = key.sign(&tbs.to_vec().to_der().unwrap());
+            fields[2] =
+                Any::encode_from(&BitString::from_bytes(&signature.to_bytes()).unwrap()).unwrap();
+        });
         verify_certificate_signature(&cert, &cert).unwrap();
-        let mut tampered = cert.clone();
-        tampered.tbs_certificate.serial_number = 123u32.into();
+        let tampered = change_serial(&cert);
         assert!(verify_certificate_signature(&tampered, &cert).is_err());
     }
 
     #[test]
     fn rejects_unsupported_certificate_signature_algorithms() {
-        let mut cert = Certificate::from_der(&unrelated_ca()).unwrap();
-        cert.signature_algorithm.oid = "1.2.840.113549.1.1.10".parse().unwrap();
+        let cert = Certificate::from_der(&unrelated_ca()).unwrap();
+        let cert = change_outer_algorithm(&cert, "1.2.840.113549.1.1.10");
         let error = verify_certificate_signature(&cert, &cert).unwrap_err();
         assert!(
             error
                 .to_string()
                 .contains("Unsupported certificate signature algorithm")
         );
+    }
+
+    fn change_outer_algorithm(cert: &Certificate, oid: &str) -> Certificate {
+        let mut algorithm = cert.signature_algorithm().clone();
+        algorithm.oid = oid.parse().unwrap();
+        modify_cert(cert, |fields, _| {
+            fields[1] = x509_cert::der::asn1::Any::encode_from(&algorithm).unwrap();
+        })
     }
 
     #[test]
@@ -641,21 +684,26 @@ mod tests {
         use x509_cert::der::{Decode, Encode};
 
         let (ca, chain) = certificate_chain();
-        let mut wrong_key_ca = x509_cert::Certificate::from_der(&ca).unwrap();
-        wrong_key_ca.tbs_certificate.subject_public_key_info =
-            x509_cert::Certificate::from_der(&unrelated_ca())
-                .unwrap()
-                .tbs_certificate
-                .subject_public_key_info;
+        use x509_cert::der::asn1::Any;
+        let wrong_key_ca = x509_cert::Certificate::from_der(&ca).unwrap();
+        let unrelated = Certificate::from_der(&unrelated_ca()).unwrap();
+        let wrong_key_ca = modify_cert(&wrong_key_ca, |_, tbs| {
+            let index = usize::from(tbs[0].tag().is_context_specific());
+            tbs[index + 5] =
+                Any::encode_from(unrelated.tbs_certificate().subject_public_key_info()).unwrap();
+        });
         assert!(verified_scp11_public_key(&chain, Some(&wrong_key_ca.to_der().unwrap())).is_err());
 
-        let mut cert = x509_cert::Certificate::from_der(&chain[0]).unwrap();
-        cert.tbs_certificate.issuer = cert.tbs_certificate.subject.clone();
-        let error = verified_scp11_public_key(&[cert.to_der().unwrap()], Some(&ca)).unwrap_err();
+        let cert = Certificate::from_der(&chain[0]).unwrap();
+        let wrong_issuer = modify_cert(&cert, |_, tbs| {
+            let index = usize::from(tbs[0].tag().is_context_specific());
+            tbs[index + 2] = tbs[index + 4].clone();
+        });
+        let error =
+            verified_scp11_public_key(&[wrong_issuer.to_der().unwrap()], Some(&ca)).unwrap_err();
         assert!(error.to_string().contains("issuer mismatch"));
 
-        let mut cert = x509_cert::Certificate::from_der(&chain[0]).unwrap();
-        cert.signature_algorithm.oid = "1.2.840.10045.4.3.3".parse().unwrap();
+        let cert = change_outer_algorithm(&cert, "1.2.840.10045.4.3.3");
         let error = verified_scp11_public_key(&[cert.to_der().unwrap()], Some(&ca)).unwrap_err();
         assert!(error.to_string().contains("signature algorithm mismatch"));
     }

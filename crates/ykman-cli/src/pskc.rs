@@ -5,7 +5,7 @@ use aes::cipher::{BlockDecryptMut, BlockEncryptMut, KeyIvInit};
 use anyhow::{Result, anyhow, bail};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
-use pbkdf2::hmac::{Hmac, Mac};
+use pbkdf2::hmac::{Hmac, KeyInit, Mac};
 use quick_xml::XmlVersion;
 use quick_xml::escape::{escape, unescape};
 use quick_xml::events::{BytesStart, Event};
@@ -154,17 +154,17 @@ fn hmac(algorithm: &str, key: &[u8], data: &[u8]) -> Result<Vec<u8>> {
     macro_rules! compute {
         ($digest:ty) => {{
             let mut mac =
-                <Hmac<$digest> as Mac>::new_from_slice(key).expect("HMAC accepts any key size");
+                <Hmac<$digest> as KeyInit>::new_from_slice(key).expect("HMAC accepts any key size");
             mac.update(data);
             mac.finalize().into_bytes().to_vec()
         }};
     }
     Ok(match algorithm_name(algorithm) {
         "hmac-sha1" => compute!(sha1::Sha1),
-        "hmac-sha224" => compute!(sha2_legacy::Sha224),
-        "hmac-sha256" => compute!(sha2_legacy::Sha256),
-        "hmac-sha384" => compute!(sha2_legacy::Sha384),
-        "hmac-sha512" => compute!(sha2_legacy::Sha512),
+        "hmac-sha224" => compute!(sha2::Sha224),
+        "hmac-sha256" => compute!(sha2::Sha256),
+        "hmac-sha384" => compute!(sha2::Sha384),
+        "hmac-sha512" => compute!(sha2::Sha512),
         _ => bail!("Unsupported PSKC MAC algorithm: {algorithm}"),
     })
 }
@@ -211,16 +211,16 @@ fn derive_key(
     match algorithm_name(prf) {
         "hmac-sha1" => pbkdf2::pbkdf2_hmac::<sha1::Sha1>(passphrase, salt, iterations, &mut key),
         "hmac-sha224" => {
-            pbkdf2::pbkdf2_hmac::<sha2_legacy::Sha224>(passphrase, salt, iterations, &mut key)
+            pbkdf2::pbkdf2_hmac::<sha2::Sha224>(passphrase, salt, iterations, &mut key)
         }
         "hmac-sha256" => {
-            pbkdf2::pbkdf2_hmac::<sha2_legacy::Sha256>(passphrase, salt, iterations, &mut key)
+            pbkdf2::pbkdf2_hmac::<sha2::Sha256>(passphrase, salt, iterations, &mut key)
         }
         "hmac-sha384" => {
-            pbkdf2::pbkdf2_hmac::<sha2_legacy::Sha384>(passphrase, salt, iterations, &mut key)
+            pbkdf2::pbkdf2_hmac::<sha2::Sha384>(passphrase, salt, iterations, &mut key)
         }
         "hmac-sha512" => {
-            pbkdf2::pbkdf2_hmac::<sha2_legacy::Sha512>(passphrase, salt, iterations, &mut key)
+            pbkdf2::pbkdf2_hmac::<sha2::Sha512>(passphrase, salt, iterations, &mut key)
         }
         _ => bail!("Unsupported PSKC key derivation PRF: {prf}"),
     }

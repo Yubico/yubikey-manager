@@ -807,7 +807,7 @@ fn test_ctap2_attestation(#[case] tc: TestConnection) {
 
         // Parse the attestation certificate and extract the public key
         let cert = x509_cert::Certificate::from_der(cert_der).expect("parse x5c certificate");
-        let spki = &cert.tbs_certificate.subject_public_key_info;
+        let spki = cert.tbs_certificate().subject_public_key_info();
         let pub_key_bytes = spki.subject_public_key.as_bytes().expect("public key bits");
         let alg_oid = spki.algorithm.oid;
         eprintln!("attestation cert algorithm OID: {alg_oid}");

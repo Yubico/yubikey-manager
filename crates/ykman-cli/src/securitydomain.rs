@@ -275,7 +275,7 @@ fn extract_cert_subject(der: &[u8]) -> String {
     use x509_cert::Certificate;
     use x509_cert::der::Decode;
     match Certificate::from_der(der) {
-        Ok(cert) => cert.tbs_certificate.subject.to_string(),
+        Ok(cert) => cert.tbs_certificate().subject().to_string(),
         Err(_) => "(unable to parse certificate)".to_string(),
     }
 }
@@ -529,7 +529,7 @@ fn extract_ec_pubkey_and_curve(
     let cert =
         Certificate::from_der(cert_der).map_err(|e| anyhow!("Failed to parse certificate: {e}"))?;
 
-    let spki = &cert.tbs_certificate.subject_public_key_info;
+    let spki = cert.tbs_certificate().subject_public_key_info();
     let pk_bits = spki
         .subject_public_key
         .as_bytes()
@@ -567,7 +567,7 @@ fn extract_ski_from_cert(cert_der: &[u8]) -> Option<Vec<u8>> {
     use x509_cert::der::{Decode, oid::ObjectIdentifier};
 
     let cert = Certificate::from_der(cert_der).ok()?;
-    let exts = cert.tbs_certificate.extensions.as_ref()?;
+    let exts = cert.tbs_certificate().extensions()?;
 
     // SubjectKeyIdentifier OID: 2.5.29.14
     const SKI_OID: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.14");
