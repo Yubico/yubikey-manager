@@ -83,7 +83,7 @@ windows-service = "0.8"
 windows-sys = "0.61"
 
 # Python
-pyo3 = { version = "0.29", features = ["extension-module"] }
+pyo3 = { version = "0.30", features = ["extension-module"] }
 
 # CLI
 p12-keystore = "0.2"
