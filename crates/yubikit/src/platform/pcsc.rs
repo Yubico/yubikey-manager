@@ -393,7 +393,7 @@ impl PcscSmartCardConnection {
     /// 1. Try exclusive access (unless `YKMAN_NO_EXLUSIVE` env var is set).
     /// 2. Fall back to shared access.
     /// 3. If both fail, try killing `scdaemon` or `yubikey-agent` and retry.
-    /// 4. For USB devices, wait up to [`NO_CARD_TIMEOUT`] for a card to appear
+    /// 4. For USB devices, wait up to 3 seconds for a card to appear
     ///    on "no card" errors: the card may not be ready immediately after
     ///    insertion, and older YubiKeys (NEO) briefly eject it when another
     ///    interface is used.
