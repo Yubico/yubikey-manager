@@ -4,7 +4,7 @@ resolver = "3"
 
 [workspace.package]
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.89"
 license = "Apache-2.0"
 repository = "https://github.com/Yubico/yubikey-manager"
 
@@ -14,7 +14,7 @@ yubikit = { version = "1.0.0-beta.0.dev.0", path = "crates/yubikit", default-fea
 ykman = { version = "1.0.0-beta.0.dev.0", path = "crates/ykman", default-features = false }
 
 # Cryptography
-aes = "0.9"
+aes = "0.9.4"
 aes-gcm = "0.11"
 cbc = { version = "0.2", features = ["alloc"] }
 cipher = "0.5"
