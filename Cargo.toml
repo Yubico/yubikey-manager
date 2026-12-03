@@ -78,9 +78,9 @@ dbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] 
 windows-native-keyring-store = "1"
 
 # Platform
-windows = "0.62"
+windows = "0.101"
 windows-service = "0.8"
-windows-sys = "0.61"
+windows-sys = "0.101"
 
 # Python
 pyo3 = { version = "0.30", features = ["extension-module"] }
