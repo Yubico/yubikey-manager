@@ -33,7 +33,7 @@ This repository is a mixed Rust/Python workspace:
 
 === Install dependencies
 
-This project requires Rust 1.88 or later and uses https://rustup.rs/[rustup]
+This project requires Rust 1.89 or later and uses https://rustup.rs/[rustup]
 for the Rust toolchain. The
 Python parts use https://docs.astral.sh/uv/[uv], which can be skipped when
 only developing the Rust parts. Note that changes in the `yubikit` crate often
@@ -195,7 +195,7 @@ CI-only Rust, Zig, cargo-zigbuild, uv and Maturin versions are maintained in
 through that local action; developer toolchains are unaffected.
 
 Rust setup uses `actions-rust-lang/setup-rust-toolchain`, pinned to a reviewed
-release commit SHA. Rust checks use current stable, except for the fixed 1.88.0
+release commit SHA. Rust checks use current stable, except for the fixed 1.89.0
 MSRV job. The source-package job installs both stable and the pinned compiler;
 pre-commit runs with stable while packaging retains the pinned compiler. Rust
 caching is enabled for host builds: push runs can save

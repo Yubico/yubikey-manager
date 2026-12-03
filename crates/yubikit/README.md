@@ -16,7 +16,7 @@ YubiKey applications:
 
 ## Getting started
 
-Requires Rust 1.88 or later. Add the beta explicitly to your `Cargo.toml`:
+Requires Rust 1.89 or later. Add the beta explicitly to your `Cargo.toml`:
 
 ```toml
 [dependencies]

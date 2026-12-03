@@ -22,7 +22,7 @@ ykman apdu      Send raw APDUs to the YubiKey
 
 ### Prerequisites
 
-Building requires Rust 1.88 or later and a native linker/toolchain.
+Building requires Rust 1.89 or later and a native linker/toolchain.
 On Debian/Ubuntu:
 
 ```sh

@@ -23,7 +23,7 @@ For production, use the signed Windows installers provided by the client
 applications. Installing the crate with Cargo only builds an executable; it
 does not register the Windows service or sign it for client verification.
 
-Building requires Rust 1.88 or later and the Rust MSVC toolchain with Visual
+Building requires Rust 1.89 or later and the Rust MSVC toolchain with Visual
 Studio Build Tools, including the Desktop development with C++ workload and
 Windows SDK. PC/SC and HID support use Windows system libraries.
 
