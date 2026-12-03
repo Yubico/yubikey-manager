@@ -334,25 +334,25 @@ pub(crate) fn with_paused_monitors(
         );
     }
 
+    // Reinsertion verifies the device's identity and paths whether or not it
+    // reports a serial number, so monitors can reuse its info in both cases.
     let verified = reinsert()?;
-    if verified.info().serial.is_some() {
-        for monitor in &monitors {
-            let id = monitor.next_verification.fetch_add(1, Ordering::Relaxed);
-            monitor
-                .verified
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .push((id, verified.clone()));
-            monitor
-                .change_tx
-                .send(Change::VerifiedReinsert(id))
-                .map_err(|_| {
-                    DeviceError::Transport(Box::new(std::io::Error::new(
-                        std::io::ErrorKind::BrokenPipe,
-                        "Device monitor stopped during reinsert",
-                    )))
-                })?;
-        }
+    for monitor in &monitors {
+        let id = monitor.next_verification.fetch_add(1, Ordering::Relaxed);
+        monitor
+            .verified
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push((id, verified.clone()));
+        monitor
+            .change_tx
+            .send(Change::VerifiedReinsert(id))
+            .map_err(|_| {
+                DeviceError::Transport(Box::new(std::io::Error::new(
+                    std::io::ErrorKind::BrokenPipe,
+                    "Device monitor stopped during reinsert",
+                )))
+            })?;
     }
     drop(guards);
     drop(registry);
