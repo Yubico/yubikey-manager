@@ -637,9 +637,9 @@ impl Info {
         let (iv, ct) = encrypted.split_at(16);
         use aes::Aes128;
         use cbc::Decryptor as CbcDecryptor;
-        use cipher::{BlockDecryptMut, KeyIvInit};
-        let dec = CbcDecryptor::<Aes128>::new((&key).into(), iv.into());
-        dec.decrypt_padded_vec_mut::<cipher::block_padding::NoPadding>(ct)
+        use cipher::{BlockModeDecrypt, KeyIvInit};
+        let dec = CbcDecryptor::<Aes128>::new_from_slices(&key, iv).ok()?;
+        dec.decrypt_padded_vec::<cipher::block_padding::NoPadding>(ct)
             .ok()
     }
 }

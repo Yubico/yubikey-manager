@@ -16,7 +16,7 @@
 
 use aes::Aes256;
 use cbc::{Decryptor as CbcDecryptor, Encryptor as CbcEncryptor};
-use cipher::{BlockDecryptMut, BlockEncryptMut, KeyIvInit};
+use cipher::{BlockModeDecrypt, BlockModeEncrypt, KeyIvInit};
 use elliptic_curve::{Generate, sec1::FromSec1Point};
 use hkdf::Hkdf;
 use hmac::{Hmac, KeyInit, Mac};
@@ -127,15 +127,17 @@ impl PinProtocol {
         match self {
             Self::V1 => {
                 let iv = [0u8; 16];
-                let enc = CbcEncryptor::<Aes256>::new(shared_secret.into(), &iv.into());
-                enc.encrypt_padded_vec_mut::<cipher::block_padding::NoPadding>(plaintext)
+                let enc = CbcEncryptor::<Aes256>::new_from_slices(shared_secret, &iv)
+                    .expect("Invalid shared secret length");
+                enc.encrypt_padded_vec::<cipher::block_padding::NoPadding>(plaintext)
             }
             Self::V2 => {
                 let aes_key = &shared_secret[32..];
                 let mut iv = [0u8; 16];
                 getrandom::fill(&mut iv).expect("getrandom failed");
-                let enc = CbcEncryptor::<Aes256>::new(aes_key.into(), &iv.into());
-                let ct = enc.encrypt_padded_vec_mut::<cipher::block_padding::NoPadding>(plaintext);
+                let enc = CbcEncryptor::<Aes256>::new_from_slices(aes_key, &iv)
+                    .expect("Invalid shared secret length");
+                let ct = enc.encrypt_padded_vec::<cipher::block_padding::NoPadding>(plaintext);
                 let mut result = iv.to_vec();
                 result.extend_from_slice(&ct);
                 result
@@ -148,8 +150,9 @@ impl PinProtocol {
         match self {
             Self::V1 => {
                 let iv = [0u8; 16];
-                let dec = CbcDecryptor::<Aes256>::new(shared_secret.into(), &iv.into());
-                dec.decrypt_padded_vec_mut::<cipher::block_padding::NoPadding>(ciphertext)
+                let dec = CbcDecryptor::<Aes256>::new_from_slices(shared_secret, &iv)
+                    .map_err(|e| format!("invalid shared secret: {e}"))?;
+                dec.decrypt_padded_vec::<cipher::block_padding::NoPadding>(ciphertext)
                     .map_err(|e| format!("decryption failed: {e}"))
             }
             Self::V2 => {
@@ -158,8 +161,9 @@ impl PinProtocol {
                 }
                 let (iv, ct) = ciphertext.split_at(16);
                 let aes_key = &shared_secret[32..];
-                let dec = CbcDecryptor::<Aes256>::new(aes_key.into(), iv.into());
-                dec.decrypt_padded_vec_mut::<cipher::block_padding::NoPadding>(ct)
+                let dec = CbcDecryptor::<Aes256>::new_from_slices(aes_key, iv)
+                    .map_err(|e| format!("invalid shared secret: {e}"))?;
+                dec.decrypt_padded_vec::<cipher::block_padding::NoPadding>(ct)
                     .map_err(|e| format!("decryption failed: {e}"))
             }
         }

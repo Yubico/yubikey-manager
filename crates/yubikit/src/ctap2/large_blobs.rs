@@ -303,11 +303,11 @@ fn lb_pack<E: std::error::Error + Send + Sync + 'static>(
     let mut nonce_bytes = [0u8; 12];
     getrandom::fill(&mut nonce_bytes)
         .map_err(|e| Ctap2Error::InvalidResponse(format!("RNG failed: {e}")))?;
-    let nonce = Nonce::from_slice(&nonce_bytes);
+    let nonce = Nonce::from(nonce_bytes);
     let ad = lb_associated_data(orig_size);
     let ciphertext = cipher
         .encrypt(
-            nonce,
+            &nonce,
             aes_gcm::aead::Payload {
                 msg: &compressed,
                 aad: &ad,
@@ -343,7 +343,7 @@ fn lb_unpack(key: &[u8], entry: &Value) -> Result<Vec<u8>, String> {
         .ok_or("missing origSize")? as u64;
 
     let cipher = Aes256Gcm::new_from_slice(key).map_err(|e| format!("invalid key: {e}"))?;
-    let nonce = Nonce::from_slice(nonce_bytes);
+    let nonce = <&Nonce<_>>::try_from(nonce_bytes).map_err(|_| "invalid nonce length")?;
     let ad = lb_associated_data(orig_size);
     let compressed = cipher
         .decrypt(
