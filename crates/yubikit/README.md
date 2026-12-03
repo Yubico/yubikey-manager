@@ -80,6 +80,12 @@ On Fedora:
 sudo dnf install gcc pkgconf-pkg-config pcsc-lite-devel systemd-devel pcsc-lite
 ```
 
+On openSUSE:
+
+```sh
+sudo zypper install gcc pkg-config pcsc-lite-devel systemd-devel pcsc-lite
+```
+
 `pcsc` requires PC/SC development libraries; `hid` uses libudev on Linux.
 At runtime, CCID and NFC access require `pcscd` to be running or socket-activated.
 HID access requires suitable udev permissions. Install your distribution's
