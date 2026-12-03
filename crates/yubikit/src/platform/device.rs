@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::core::Transport;
 #[cfg(feature = "pcsc")]
@@ -303,7 +303,10 @@ impl LocalYubiKeyDevice {
             cancelled,
             scan_usb_devices,
             list_devices,
-            || thread::sleep(Duration::from_millis(250)),
+            || {
+                thread::sleep(Duration::from_millis(250));
+                Instant::now()
+            },
         )
     }
 
@@ -313,8 +316,10 @@ impl LocalYubiKeyDevice {
         cancelled: &dyn Fn() -> bool,
         mut scan: impl FnMut() -> (HashMap<u16, usize>, u64),
         mut discover: impl FnMut(UsbInterface) -> Result<Vec<Self>, DeviceError>,
-        wait: impl Fn(),
+        mut wait: impl FnMut() -> Instant,
     ) -> Result<(), DeviceError> {
+        const SETTLE_TIMEOUT: Duration = Duration::from_secs(3);
+
         // Build interface set based on which transports this device was found on.
         let mut interfaces = UsbInterface(0);
         if self.reader_name.is_some() {
@@ -327,27 +332,59 @@ impl LocalYubiKeyDevice {
             interfaces = interfaces | UsbInterface::FIDO;
         }
 
-        let (pids, mut state) = scan();
+        let (pids, _) = scan();
         let n_devs: usize = pids.values().sum();
         let my_serial = self.info.serial;
         let my_version = self.info.version;
-        let mut removed = false;
+        let mut removed_pids: Option<HashMap<u16, usize>> = None;
+        let mut settle_deadline = None;
 
         log::debug!("Waiting for removal of device serial={my_serial:?}");
         status_cb(ReinsertStatus::Remove);
 
-        'reinsert: loop {
-            wait();
+        loop {
+            let now = wait();
             if cancelled() {
                 return Err(DeviceError::Cancelled);
             }
-
-            let (new_pids, new_state) = scan();
-            // Interface probes can recover without a topology change.
-            if new_state == state && (!removed || new_pids.values().sum::<usize>() != n_devs) {
-                continue;
+            if settle_deadline.is_some_and(|deadline| now >= deadline) {
+                log::debug!("Timed out waiting for the reinserted YubiKey to become ready");
+                return Err(DeviceError::NoDeviceFound);
             }
-            state = new_state;
+
+            let (new_pids, _) = scan();
+            let new_n: usize = new_pids.values().sum();
+            let inserted_pid = if let Some(removed_pids) = &removed_pids {
+                if &new_pids == removed_pids {
+                    continue;
+                }
+                if new_n != n_devs {
+                    return Err(DeviceError::WrongDevice);
+                }
+                // Exactly one PID count should increase and none should decrease.
+                let Some((&pid, _)) = new_pids
+                    .iter()
+                    .find(|(pid, count)| **count > removed_pids.get(pid).copied().unwrap_or(0))
+                else {
+                    return Err(DeviceError::WrongDevice);
+                };
+                if removed_pids
+                    .iter()
+                    .any(|(pid, count)| new_pids.get(pid).is_none_or(|new_count| new_count < count))
+                {
+                    return Err(DeviceError::WrongDevice);
+                }
+                settle_deadline.get_or_insert(now + SETTLE_TIMEOUT);
+                Some(pid)
+            } else {
+                if new_pids == pids {
+                    continue;
+                }
+                if new_n + 1 != n_devs {
+                    return Err(DeviceError::WrongDevice);
+                }
+                None
+            };
 
             let devs = match discover(interfaces) {
                 Ok(devs) => devs,
@@ -358,56 +395,51 @@ impl LocalYubiKeyDevice {
                 Err(e) => return Err(e),
             };
 
-            if !removed {
-                if new_pids == pids {
-                    continue;
+            let is_target = |d: &Self| {
+                d.transport == Transport::Usb
+                    && d.info.serial == my_serial
+                    && d.info.version == my_version
+            };
+            let devices_with_pid = |pid| {
+                devs.iter()
+                    .filter(move |d| d.transport == Transport::Usb && d.pid == Some(pid))
+            };
+            if let Some(pid) = inserted_pid {
+                let candidates = devices_with_pid(pid);
+                let complete = candidates.clone().count() == new_pids[&pid];
+                let mut matching = candidates.clone().filter(|d| is_target(d));
+                if let Some(found) = matching.next() {
+                    if matching.next().is_some() {
+                        return Err(DeviceError::WrongDevice);
+                    }
+                    // Without a serial, don't accept a match from an incomplete inventory.
+                    if found.has_usb_paths(interfaces)
+                        && (my_serial.is_some() || (complete && self.pid == Some(pid)))
+                    {
+                        log::debug!("Device reinserted");
+                        *self = found.clone();
+                        return Ok(());
+                    }
+                } else if complete && candidates.clone().all(|d| d.info.serial.is_some()) {
+                    // Only reject a different serial once discovery accounts for
+                    // the newly occupied USB slot as well as any bystanders.
+                    return Err(DeviceError::WrongDevice);
                 }
-                let new_n: usize = new_pids.values().sum();
-                if new_n + 1 != n_devs
-                    || devs
-                        .iter()
-                        .any(|d| d.info.serial == my_serial && d.info.version == my_version)
+            } else {
+                if devs.iter().any(is_target) {
+                    return Err(DeviceError::WrongDevice);
+                }
+                // If the target has no serial, an undiscovered same-PID
+                // bystander could otherwise be mistaken for it on reinsertion.
+                if my_serial.is_none()
+                    && let Some(pid) = self.pid
+                    && devices_with_pid(pid).count() != new_pids.get(&pid).copied().unwrap_or(0)
                 {
                     return Err(DeviceError::WrongDevice);
                 }
-                removed = true;
+                removed_pids = Some(new_pids);
                 log::debug!("Device removed, waiting for reinsertion");
                 status_cb(ReinsertStatus::Reinsert);
-            } else {
-                let new_n: usize = new_pids.values().sum();
-                if new_n != n_devs {
-                    return Err(DeviceError::WrongDevice);
-                }
-                // The device may not be fully ready yet (interfaces still
-                // initializing), so we may fail to read info. Only match
-                // once we can confirm serial and recover every previously
-                // available interface; HID can appear before the PC/SC reader.
-                let mut found_different = false;
-                for d in &devs {
-                    if d.info.serial == my_serial && d.info.version == my_version {
-                        if !d.has_usb_paths(interfaces) {
-                            continue 'reinsert;
-                        }
-                        log::debug!("Device reinserted");
-                        let found = d;
-                        self.reader_name = found.reader_name.clone();
-                        self.hid_path = found.hid_path.clone();
-                        self.fido_path = found.fido_path.clone();
-                        self.pid = found.pid;
-                        self.info = found.info.clone();
-                        return Ok(());
-                    }
-                    if d.info.serial.is_some()
-                        && (d.info.serial != my_serial || d.info.version != my_version)
-                    {
-                        found_different = true;
-                    }
-                }
-                // If a device with a different serial was found, it's wrong.
-                // If serial couldn't be read, keep waiting for it to settle.
-                if found_different {
-                    return Err(DeviceError::WrongDevice);
-                }
             }
         }
     }
@@ -1423,17 +1455,22 @@ mod tests {
         partial.reader_name = None;
         let mut other = ready.clone();
         other.info.serial = Some(54321);
+        other.reader_name = Some("bystander reader".into());
+        other.hid_path = Some("bystander OTP".into());
+        other.fido_path = Some("bystander FIDO".into());
         let all = HashMap::from([(0x0407, 2)]);
         let removed = HashMap::from([(0x0407, 1)]);
         let mut scans = [
             (all.clone(), 0),
             (removed.clone(), 1),
-            (removed, 1),
-            (all.clone(), 2),
-            (all, 2),
+            (removed, 2),
+            (all.clone(), 3),
+            (all.clone(), 3),
+            (all, 3),
         ]
         .into_iter();
         let mut discoveries = [
+            vec![other.clone()],
             vec![other.clone()],
             vec![other.clone(), partial],
             vec![other, ready.clone()],
@@ -1451,7 +1488,7 @@ mod tests {
                     );
                     Ok(discoveries.next().expect("unexpected discovery"))
                 },
-                || {},
+                Instant::now,
             )
             .unwrap();
         assert!(discoveries.next().is_none());
@@ -1470,19 +1507,55 @@ mod tests {
             Version(5, 7, 0),
             Some(12345),
         );
-        let mut other = device.clone();
-        other.info.serial = Some(54321);
-        let present = HashMap::from([(0x0407, 1)]);
-        let mut scans = [(present.clone(), 0), (HashMap::new(), 1), (present, 2)].into_iter();
-        let mut discoveries = [vec![], vec![other]].into_iter();
+        let mut bystander = device.clone();
+        bystander.info.serial = Some(54321);
+        bystander.hid_path = Some("bystander OTP".into());
+        let mut replacement = device.clone();
+        replacement.info.serial = Some(99999);
+        replacement.hid_path = Some("replacement OTP".into());
+        let present = HashMap::from([(0x0407, 2)]);
+        let removed = HashMap::from([(0x0407, 1)]);
+        let mut scans = [(present.clone(), 0), (removed, 1), (present, 2)].into_iter();
+        let mut discoveries = [vec![bystander.clone()], vec![bystander, replacement]].into_iter();
         let result = device.reinsert_usb_with_discovery(
             &|_| {},
             &|| false,
             || scans.next().expect("wrong device was not rejected"),
             |_| Ok(discoveries.next().expect("unexpected discovery")),
-            || {},
+            Instant::now,
         );
         assert!(matches!(result, Err(DeviceError::WrongDevice)));
+        assert_eq!(device.info.serial, Some(12345));
+    }
+
+    #[test]
+    fn reinsert_times_out_when_only_the_bystander_is_discovered() {
+        let mut device = make_device(
+            None,
+            Some("old OTP"),
+            None,
+            Some(0x0407),
+            Version(5, 7, 0),
+            Some(12345),
+        );
+        let mut other = device.clone();
+        other.info.serial = Some(54321);
+        other.hid_path = Some("bystander OTP".into());
+        let all = HashMap::from([(0x0407, 2)]);
+        let removed = HashMap::from([(0x0407, 1)]);
+        let mut scans = [(all.clone(), 0), (removed, 1), (all, 2)].into_iter();
+        let start = Instant::now();
+        let mut times = [start, start, start + Duration::from_secs(10)].into_iter();
+        let result = device.reinsert_usb_with_discovery(
+            &|_| {},
+            &|| false,
+            || scans.next().expect("reinsertion did not time out"),
+            |_| Ok(vec![other.clone()]),
+            || times.next().unwrap(),
+        );
+        assert!(matches!(result, Err(DeviceError::NoDeviceFound)));
+        assert_eq!(device.info.serial, Some(12345));
+        assert_eq!(device.hid_path.as_deref(), Some("old OTP"));
     }
 
     #[test]
