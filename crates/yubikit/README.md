@@ -20,7 +20,7 @@ Requires Rust 1.89 or later. Add the beta explicitly to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-yubikit = "1.0.0-beta.0"
+yubikit = "1.0.0-beta.1"
 ```
 
 Install the native prerequisites below before building with the default features.

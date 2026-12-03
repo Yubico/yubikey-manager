@@ -31,6 +31,8 @@
  ** Windows: The installer no longer deletes unrelated files in a custom installation directory.
  ** Windows: In Remote Desktop sessions, bypass the service and access devices directly, so smart card readers redirected from the client device can be used.
  ** Windows: Fix the service hiding a Security Key when a YubiKey with the same firmware version is also connected.
+ ** Windows file versions: CLI 6.0.1.0; shared service 1.0.1.0.
+ ** Building from source now requires Rust 1.89 or later.
 
 * Version 6.0.0-beta.0 (released 2026-11-03)
  ** Initial beta of the Rust rewrite, with a native CLI and Rust-backed Python bindings.

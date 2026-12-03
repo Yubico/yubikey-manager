@@ -51,7 +51,7 @@ such as GNOME Keyring.
 The crates.io installation command selects the beta explicitly:
 
 ```sh
-cargo install ykman-cli --version 6.0.0-beta.0 --locked
+cargo install ykman-cli --version 6.0.0-beta.1 --locked
 ```
 
 To install from a repository checkout instead:

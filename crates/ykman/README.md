@@ -13,7 +13,7 @@ Requires Rust 1.89 or later. Add the beta explicitly to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-ykman = "1.0.0-beta.0"
+ykman = "1.0.0-beta.1"
 ```
 
 ## Features

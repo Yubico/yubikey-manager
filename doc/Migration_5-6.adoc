@@ -196,11 +196,11 @@ installed packages that fail with errors such as
 
 If both new distributions are already installed, force-reinstall only `yubikit`
 to restore its files without changing other dependencies. Use your installed
-library version in the command below (shown for the first beta):
+library version in the command below (shown for beta.1):
 
 [source,sh]
 ----
-python -m pip install --no-cache-dir --force-reinstall --no-deps "yubikit==1.0.0b0"
+python -m pip install --no-cache-dir --force-reinstall --no-deps "yubikit==1.0.0b1"
 ----
 
 Restart any Python interpreter that was running during the repair.

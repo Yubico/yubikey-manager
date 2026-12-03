@@ -19,7 +19,7 @@ stable release.
 Install the native CLI through Cargo:
 
 ```sh
-cargo install ykman-cli --version 6.0.0-beta.0 --locked
+cargo install ykman-cli --version 6.0.0-beta.1 --locked
 ```
 
 Building requires Rust 1.89 or later and the platform prerequisites listed in

@@ -83,8 +83,8 @@ jobs:
           $packages = (cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json).packages
           if ($LASTEXITCODE -ne 0) { throw 'Could not read Cargo package versions' }
           foreach ($expected in @(
-            @{ File = 'ykman.exe'; Package = 'ykman-cli'; Build = 0 },
-            @{ File = 'ykman-svc.exe'; Package = 'ykman-svc'; Build = 0 }
+            @{ File = 'ykman.exe'; Package = 'ykman-cli'; Build = 1 },
+            @{ File = 'ykman-svc.exe'; Package = 'ykman-svc'; Build = 1 }
           )) {
             $version = [Diagnostics.FileVersionInfo]::GetVersionInfo((Resolve-Path "dist/ykman/$($expected.File)").Path)
             $file = "$($version.FileMajorPart).$($version.FileMinorPart).$($version.FileBuildPart).$($version.FilePrivatePart)"
