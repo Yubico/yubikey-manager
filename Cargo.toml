@@ -28,16 +28,14 @@ hmac = "0.13"
 k256 = { version = "0.14", features = ["ecdsa"] }
 p256 = { version = "0.14", features = ["ecdh", "ecdsa"] }
 p384 = { version = "0.14", features = ["ecdh", "ecdsa"] }
-pbkdf2 = { version = "0.12", features = ["hmac"] }
-pkcs8 = { version = "0.10.2", features = ["encryption", "pem"] }
-rsa = "0.9"
-sha1 = "0.10"
-sha2 = "0.11"
-# RSA 0.9 and PBKDF2 0.12 still require digest 0.10.
-sha2-legacy = { package = "sha2", version = "0.10", features = ["oid"] }
+pbkdf2 = { version = "0.13", features = ["hmac"] }
+pkcs8 = { version = "0.11", features = ["encryption", "pem"] }
+rsa = { version = "0.10", features = ["pkcs1v15"] }
+sha1 = { version = "0.11", features = ["oid"] }
+sha2 = { version = "0.11", features = ["oid"] }
 sha3 = "0.12"
 shake = "0.1"
-signature = { version = "2.2", features = ["std"] }
+signature = { version = "3", features = ["alloc"] }
 subtle = "2"
 x25519-dalek = { version = "3", features = ["static_secrets"] }
 zeroize = { version = "1", features = ["derive"] }
@@ -62,7 +60,7 @@ getrandom = "0.4"
 jiff = "1"
 log = "0.4"
 thiserror = "2"
-x509-cert = { version = "0.2.5", features = ["builder", "pem"] }
+x509-cert = { version = "0.3", features = ["builder", "pem"] }
 
 # Hardware
 hidapi = { version = "2", default-features = false }
@@ -86,7 +84,7 @@ windows-sys = "0.101"
 pyo3 = { version = "0.30", features = ["extension-module"] }
 
 # CLI
-p12-keystore = "0.2"
+p12-keystore = "0.4"
 rpassword = "7"
 terminal_size = "0.4"
 

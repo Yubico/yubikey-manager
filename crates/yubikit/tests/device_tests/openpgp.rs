@@ -186,10 +186,9 @@ fn test_openpgp_generate_rsa_key_and_sign(#[case] tc: TestConnection) {
     };
 
     // Reconstruct RSA public key
-    use rsa::BigUint;
-    let n = BigUint::from_bytes_be(modulus_bytes);
-    let e = BigUint::from_bytes_be(exponent_bytes);
-    let rsa_pub = rsa::RsaPublicKey::new(n, e).expect("construct RSA public key");
+    let n = rsa::BoxedUint::from_be_slice_vartime(modulus_bytes);
+    let e = rsa::BoxedUint::from_be_slice_vartime(exponent_bytes);
+    let rsa_pub = rsa::PublicKey::new(n, e).expect("construct RSA public key");
 
     // Sign a message
     let message = b"OpenPGP RSA sign test";
@@ -201,7 +200,7 @@ fn test_openpgp_generate_rsa_key_and_sign(#[case] tc: TestConnection) {
     // Verify the signature
     use rsa::pkcs1v15::{Signature, VerifyingKey};
     use rsa::signature::Verifier;
-    let vk = VerifyingKey::<sha2_legacy::Sha256>::new(rsa_pub);
+    let vk = VerifyingKey::<sha2::Sha256>::new(rsa_pub);
     let sig = Signature::try_from(signature.as_slice()).expect("parse RSA signature");
     vk.verify(message, &sig)
         .expect("RSA signature verification");
@@ -238,15 +237,14 @@ fn test_openpgp_rsa_decrypt(#[case] tc: TestConnection) {
         yubikit::keys::PublicKey::Rsa(rsa) => (rsa.n.as_slice(), rsa.e.as_slice()),
         _ => panic!("Expected RSA public key"),
     };
-    use rsa::BigUint;
-    let n = BigUint::from_bytes_be(modulus_bytes);
-    let e = BigUint::from_bytes_be(exponent_bytes);
-    let rsa_pub = rsa::RsaPublicKey::new(n, e).expect("construct RSA public key");
+    let n = rsa::BoxedUint::from_be_slice_vartime(modulus_bytes);
+    let e = rsa::BoxedUint::from_be_slice_vartime(exponent_bytes);
+    let rsa_pub = rsa::PublicKey::new(n, e).expect("construct RSA public key");
 
     // Encrypt a message with the public key
     let plaintext = b"OpenPGP RSA decrypt test!";
     let ciphertext = rsa_pub
-        .encrypt(&mut rsa::rand_core::OsRng, rsa::Pkcs1v15Encrypt, plaintext)
+        .encrypt(&mut getrandom::SysRng, rsa::Pkcs1v15Encrypt, plaintext)
         .expect("encrypt");
 
     // Decrypt with the YubiKey
@@ -690,12 +688,12 @@ fn test_import_x25519(#[case] tc: TestConnection) {
 
 fn generate_rsa_private_key(bits: usize) -> PrivateKey {
     use rsa::traits::{PrivateKeyParts, PublicKeyParts};
-    let private = rsa::RsaPrivateKey::new(&mut rsa::rand_core::OsRng, bits).expect("generate RSA");
+    let private = rsa::PrivateKey::new(&mut getrandom::SysRng, bits).expect("generate RSA");
     let pub_key = private.to_public_key();
-    let e = pub_key.e().to_bytes_be();
+    let e = pub_key.e_bytes().into_vec();
     let primes = private.primes();
-    let p = primes[0].to_bytes_be();
-    let q = primes[1].to_bytes_be();
+    let p = primes[0].to_be_bytes_trimmed_vartime().into_vec();
+    let q = primes[1].to_be_bytes_trimmed_vartime().into_vec();
     let key_size = RsaKeySize::from_bit_len(bits).expect("valid RSA key size");
     RsaPrivateKey::new(
         key_size,
@@ -766,9 +764,8 @@ fn generate_ec_private_key_secp256k1() -> (PrivateKey, k256::ecdsa::VerifyingKey
 /// verification; we only check that the card accepts import + sign.
 /// Order starts with 0xA9, so masking scalar[0] to 0x7F ensures scalar < order.
 fn generate_ec_private_key_bp256() -> PrivateKey {
-    use rsa::rand_core::RngCore;
     let mut scalar = vec![0u8; 32];
-    rsa::rand_core::OsRng.fill_bytes(&mut scalar);
+    getrandom::fill(&mut scalar).unwrap();
     scalar[0] &= 0x7F;
     scalar[31] |= 0x01; // ensure non-zero
     EcPrivateKey::new(EcCurve::BrainpoolP256r1, scalar, None)
@@ -780,9 +777,8 @@ fn generate_ec_private_key_bp256() -> PrivateKey {
 /// verification; we only check that the card accepts import + sign.
 /// Order starts with 0x8C, so masking scalar[0] to 0x7F ensures scalar < order.
 fn generate_ec_private_key_bp384() -> PrivateKey {
-    use rsa::rand_core::RngCore;
     let mut scalar = vec![0u8; 48];
-    rsa::rand_core::OsRng.fill_bytes(&mut scalar);
+    getrandom::fill(&mut scalar).unwrap();
     scalar[0] &= 0x7F;
     scalar[47] |= 0x01; // ensure non-zero
     EcPrivateKey::new(EcCurve::BrainpoolP384r1, scalar, None)
@@ -794,9 +790,8 @@ fn generate_ec_private_key_bp384() -> PrivateKey {
 /// so we only check that the card accepts import + sign.
 /// Order starts with 0xAA, so masking scalar[0] to 0x7F ensures scalar < order.
 fn generate_ec_private_key_bp512() -> PrivateKey {
-    use rsa::rand_core::RngCore;
     let mut scalar = vec![0u8; 64];
-    rsa::rand_core::OsRng.fill_bytes(&mut scalar);
+    getrandom::fill(&mut scalar).unwrap();
     scalar[0] &= 0x7F;
     scalar[63] |= 0x01; // ensure non-zero
     EcPrivateKey::new(EcCurve::BrainpoolP512r1, scalar, None)
@@ -805,9 +800,8 @@ fn generate_ec_private_key_bp512() -> PrivateKey {
 }
 
 fn generate_ed25519_private_key() -> (PrivateKey, ed25519_dalek::VerifyingKey) {
-    use rsa::rand_core::RngCore;
     let mut secret = [0u8; 32];
-    rsa::rand_core::OsRng.fill_bytes(&mut secret);
+    getrandom::fill(&mut secret).unwrap();
     let signing_key = ed25519_dalek::SigningKey::from_bytes(&secret);
     let verifying_key = signing_key.verifying_key();
     let key = yubikit::keys::Ed25519PrivateKey::new(secret.to_vec())

@@ -284,7 +284,7 @@ fn test_piv_self_signed_cert_ec(#[case] tc: TestConnection) {
         .to_spki()
         .unwrap();
 
-    use x509_cert::builder::{Builder, CertificateBuilder, Profile};
+    use x509_cert::builder::{Builder, CertificateBuilder};
     use x509_cert::name::Name;
     use x509_cert::serial_number::SerialNumber;
     use x509_cert::time::Validity;
@@ -301,9 +301,9 @@ fn test_piv_self_signed_cert_ec(#[case] tc: TestConnection) {
         HashAlgorithm::Sha256,
         &spki_der,
     );
-    let cert = CertificateBuilder::new(Profile::Root, serial, validity, subject, spki, &signer)
+    let cert = CertificateBuilder::new(TestCertificateProfile(subject), serial, validity, spki)
         .unwrap()
-        .build::<PivSignature>()
+        .build::<_, PivSignature>(&signer)
         .expect("build cert");
 
     let cert_der = cert.to_der().expect("encode cert");
@@ -315,7 +315,7 @@ fn test_piv_self_signed_cert_ec(#[case] tc: TestConnection) {
     // Parse it back and verify the signature
     let parsed = x509_cert::Certificate::from_der(&cert_der).expect("parse cert");
     assert_eq!(
-        parsed.tbs_certificate.subject.to_string(),
+        parsed.tbs_certificate().subject().to_string(),
         "CN=YubiKey Test"
     );
 
@@ -324,15 +324,16 @@ fn test_piv_self_signed_cert_ec(#[case] tc: TestConnection) {
     use p256::ecdsa::{Signature, VerifyingKey};
     let vk = VerifyingKey::from_sec1_bytes(
         parsed
-            .tbs_certificate
-            .subject_public_key_info
+            .tbs_certificate()
+            .subject_public_key_info()
             .subject_public_key
             .as_bytes()
             .unwrap(),
     )
     .expect("parse verifying key from cert");
-    let tbs_der = parsed.tbs_certificate.to_der().expect("encode TBS");
-    let cert_sig = Signature::from_der(parsed.signature.raw_bytes()).expect("parse cert signature");
+    let tbs_der = parsed.tbs_certificate().to_der().expect("encode TBS");
+    let cert_sig =
+        Signature::from_der(parsed.signature().raw_bytes()).expect("parse cert signature");
     vk.verify(&tbs_der, &cert_sig)
         .expect("certificate signature verification");
 
@@ -385,9 +386,9 @@ fn test_piv_generate_csr(#[case] tc: TestConnection) {
         HashAlgorithm::Sha256,
         &spki_der,
     );
-    let csr = RequestBuilder::new(subject, &signer)
+    let csr = RequestBuilder::new(subject)
         .unwrap()
-        .build::<PivSignature>()
+        .build::<_, PivSignature>(&signer)
         .expect("build CSR");
 
     let csr_der = csr.to_der().expect("encode CSR");
@@ -440,7 +441,7 @@ fn test_piv_self_signed_cert_rsa(#[case] tc: TestConnection) {
         .to_spki()
         .unwrap();
 
-    use x509_cert::builder::{Builder, CertificateBuilder, Profile};
+    use x509_cert::builder::{Builder, CertificateBuilder};
     use x509_cert::name::Name;
     use x509_cert::serial_number::SerialNumber;
     use x509_cert::time::Validity;
@@ -457,23 +458,26 @@ fn test_piv_self_signed_cert_rsa(#[case] tc: TestConnection) {
         HashAlgorithm::Sha256,
         &spki_der,
     );
-    let cert = CertificateBuilder::new(Profile::Root, serial, validity, subject, spki, &signer)
+    let cert = CertificateBuilder::new(TestCertificateProfile(subject), serial, validity, spki)
         .unwrap()
-        .build::<PivSignature>()
+        .build::<_, PivSignature>(&signer)
         .expect("build RSA cert");
 
     let cert_der = cert.to_der().expect("encode cert");
     let parsed = x509_cert::Certificate::from_der(&cert_der).expect("parse cert back");
-    assert_eq!(parsed.tbs_certificate.subject.to_string(), "CN=RSA Test");
+    assert_eq!(
+        parsed.tbs_certificate().subject().to_string(),
+        "CN=RSA Test"
+    );
 
     // Verify the RSA certificate signature
     use rsa::pkcs1v15::{Signature, VerifyingKey};
     use rsa::pkcs8::DecodePublicKey;
     use rsa::signature::Verifier;
-    let rsa_pub = rsa::RsaPublicKey::from_public_key_der(&spki_der).expect("parse RSA public key");
-    let vk = VerifyingKey::<sha2_legacy::Sha256>::new(rsa_pub);
-    let tbs_der = parsed.tbs_certificate.to_der().expect("encode TBS");
-    let sig = Signature::try_from(parsed.signature.raw_bytes()).expect("parse RSA signature");
+    let rsa_pub = rsa::PublicKey::from_public_key_der(&spki_der).expect("parse RSA public key");
+    let vk = VerifyingKey::<sha2::Sha256>::new(rsa_pub);
+    let tbs_der = parsed.tbs_certificate().to_der().expect("encode TBS");
+    let sig = Signature::try_from(parsed.signature().raw_bytes()).expect("parse RSA signature");
     vk.verify(&tbs_der, &sig)
         .expect("RSA certificate signature verification");
 }
@@ -507,10 +511,10 @@ fn test_piv_decrypt_rsa(#[case] tc: TestConnection) {
 
     // Encrypt a message with the public key
     use rsa::pkcs8::DecodePublicKey;
-    let rsa_pub = rsa::RsaPublicKey::from_public_key_der(&spki_der).expect("parse RSA public key");
+    let rsa_pub = rsa::PublicKey::from_public_key_der(&spki_der).expect("parse RSA public key");
     let plaintext = b"Hello from PIV decrypt test!";
     let ciphertext = rsa_pub
-        .encrypt(&mut rsa::rand_core::OsRng, rsa::Pkcs1v15Encrypt, plaintext)
+        .encrypt(&mut getrandom::SysRng, rsa::Pkcs1v15Encrypt, plaintext)
         .expect("encrypt");
 
     // Decrypt with the YubiKey
@@ -1387,7 +1391,7 @@ fn test_piv_compressed_cert(#[case] tc: TestConnection) {
         HashAlgorithm::Sha256,
         &spki_der,
     );
-    use x509_cert::builder::{Builder, CertificateBuilder, Profile};
+    use x509_cert::builder::{Builder, CertificateBuilder};
     use x509_cert::name::Name;
     use x509_cert::serial_number::SerialNumber;
     use x509_cert::time::Validity;
@@ -1396,9 +1400,9 @@ fn test_piv_compressed_cert(#[case] tc: TestConnection) {
     let serial = SerialNumber::new(&[0x01]).unwrap();
     let validity = Validity::from_now(core::time::Duration::new(365 * 86400, 0)).unwrap();
 
-    let cert = CertificateBuilder::new(Profile::Root, serial, validity, subject, spki, &signer)
+    let cert = CertificateBuilder::new(TestCertificateProfile(subject), serial, validity, spki)
         .expect("CertificateBuilder")
-        .build::<PivSignature>()
+        .build::<_, PivSignature>(&signer)
         .expect("build cert");
     let cert_der = cert.to_der().expect("cert to DER");
 
@@ -1415,4 +1419,24 @@ fn test_piv_compressed_cert(#[case] tc: TestConnection) {
         retrieved, cert_der,
         "Retrieved cert should match original after decompression"
     );
+}
+struct TestCertificateProfile(x509_cert::name::Name);
+
+impl x509_cert::builder::Profile for TestCertificateProfile {
+    fn get_issuer(&self, subject: &x509_cert::name::Name) -> x509_cert::name::Name {
+        subject.clone()
+    }
+
+    fn get_subject(&self) -> x509_cert::name::Name {
+        self.0.clone()
+    }
+
+    fn build_extensions(
+        &self,
+        _: x509_cert::spki::SubjectPublicKeyInfoRef<'_>,
+        _: x509_cert::spki::SubjectPublicKeyInfoRef<'_>,
+        _: &x509_cert::TbsCertificate,
+    ) -> x509_cert::builder::Result<Vec<x509_cert::ext::Extension>> {
+        Ok(Vec::new())
+    }
 }

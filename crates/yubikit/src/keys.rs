@@ -693,7 +693,8 @@ impl RsaPublicKey {
             .map_err(|_| KeyError("Failed to encode RSA exponent"))?;
         let mut rsa_pub_key = Vec::new();
         rsa_pub_key.push(0x30);
-        der::Length::new(rsa_body.len() as u16)
+        der::Length::try_from(rsa_body.len())
+            .map_err(|_| KeyError("Failed to encode RSA length"))?
             .encode_to_vec(&mut rsa_pub_key)
             .map_err(|_| KeyError("Failed to encode RSA length"))?;
         rsa_pub_key.extend_from_slice(&rsa_body);
