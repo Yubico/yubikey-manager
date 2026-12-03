@@ -265,8 +265,8 @@ impl DeviceManager {
         let mut new_revisions = BTreeMap::new();
         let mut serial_counts: HashMap<String, usize> = HashMap::new();
 
-        for (_, dev, revision) in &devices {
-            let name = device_name(dev, &mut serial_counts);
+        for (id, dev, revision) in &devices {
+            let name = device_name(*id, dev, &mut serial_counts);
             new_devices.insert(name.clone(), device_data(dev));
             new_device_objects.insert(name.clone(), dev.clone());
             new_revisions.insert(name, *revision);
@@ -459,18 +459,22 @@ fn recover_lock<'a, T>(
 }
 
 /// Generate a unique name for a device.
-/// Uses serial number when available, falls back to PID-based naming.
-fn device_name(dev: &LocalYubiKeyDevice, counts: &mut HashMap<String, usize>) -> String {
+///
+/// Uses the serial number when available. Devices without a serial are named
+/// after their product with the monitor's device id as suffix, so the name
+/// stays stable (and any lock on it valid) when other devices come and go.
+fn device_name(
+    id: YubiKeyId,
+    dev: &LocalYubiKeyDevice,
+    counts: &mut HashMap<String, usize>,
+) -> String {
     let info = dev.info();
-    let base = if let Some(serial) = info.serial {
-        serial.to_string()
-    } else {
-        // Use device name which includes the PID
-        let name = dev.name();
-        // Sanitize for use as a node name
-        name.replace(' ', "-").to_lowercase()
+    let Some(serial) = info.serial else {
+        // Sanitize the product name (which includes the PID) for use as a node name.
+        return format!("{}-{id}", dev.name().replace(' ', "-").to_lowercase());
     };
 
+    let base = serial.to_string();
     let count = counts.entry(base.clone()).or_insert(0);
     *count += 1;
     if *count > 1 {
@@ -517,6 +521,39 @@ mod tests {
         assert_eq!(devices.len(), 2, "{devices:?}");
         assert!(devices.contains_key("17671839"));
         assert!(devices.keys().any(|k| k.parse::<u32>().is_err()));
+    }
+
+    #[test]
+    fn serial_less_device_names_and_locks_survive_sibling_removal() {
+        // Two identical serial-less keys: removing the first must not rename
+        // the second, which would silently drop a client's lock on it.
+        let manager = DeviceManager::new();
+        {
+            let mut inv = manager.monitored.lock().unwrap();
+            inv.insert(1, (test_device(0x0120, None), 1));
+            inv.insert(2, (test_device(0x0120, None), 2));
+        }
+        manager.next_revision.store(2, Ordering::Relaxed);
+
+        let devices = manager.update_devices();
+        assert_eq!(devices.len(), 2, "{devices:?}");
+        let second = devices
+            .keys()
+            .find(|name| name.ends_with("-2"))
+            .cloned()
+            .expect("second device named by monitor id");
+        manager.lock_device(&second, 2).unwrap();
+
+        manager.monitored.lock().unwrap().remove(&1);
+        manager.next_revision.fetch_add(1, Ordering::Relaxed);
+
+        let devices = manager.update_devices();
+        assert_eq!(devices.keys().collect::<Vec<_>>(), vec![&second]);
+        assert_eq!(manager.lock_state().locked_devices.get(&second), Some(&2));
+        assert_eq!(
+            manager.lock_device(&second, 2).unwrap_err().status,
+            "device-busy"
+        );
     }
 
     #[test]
