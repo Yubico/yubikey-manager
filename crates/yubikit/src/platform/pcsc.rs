@@ -21,7 +21,7 @@ use ::pcsc::{Card, Context, Protocols, Scope, ShareMode};
 use std::cell::Cell;
 use std::ffi::CString;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::core::Transport;
 use crate::log_traffic;
@@ -282,6 +282,39 @@ fn kill_pcsc_blockers() -> bool {
 const YKMAN_NO_EXCLUSIVE: &str = "YKMAN_NO_EXLUSIVE"; // Intentional typo for compat
 const EXCLUSIVE_ATTEMPTS: u32 = 10;
 const EXCLUSIVE_RETRY_DELAY: Duration = Duration::from_millis(100);
+/// How long [`PcscSmartCardConnection::open`] waits for a card to appear in a
+/// USB YubiKey's reader.
+const NO_CARD_TIMEOUT: Duration = Duration::from_secs(3);
+/// Minimum interval between "no card" connection attempts.
+const NO_CARD_RETRY_DELAY: Duration = Duration::from_millis(250);
+
+/// Wait up to `timeout` for a card to be present in `reader_name`.
+///
+/// Returns as soon as PC/SC reports a card, or after `timeout`. Each call
+/// takes at least [`NO_CARD_RETRY_DELAY`] unless a card appears, so callers
+/// retrying in a loop can't spin when status notifications are unreliable.
+fn wait_for_card(reader_name: &str, timeout: Duration) {
+    let start = Instant::now();
+    let present = guard_pcsc(|| {
+        let ctx = Context::establish(Scope::User)?;
+        let name = CString::new(reader_name).map_err(|_| ::pcsc::Error::InvalidValue)?;
+        let mut states = [::pcsc::ReaderState::new(name, ::pcsc::State::EMPTY)];
+        match ctx.get_status_change(Some(timeout), &mut states) {
+            Ok(()) | Err(::pcsc::Error::Timeout) => {}
+            Err(e) => return Err(e),
+        }
+        Ok(states[0].event_state().contains(::pcsc::State::PRESENT))
+    });
+    match present {
+        Ok(true) => return,
+        Ok(false) => {}
+        Err(e) => log::debug!("Waiting for card in '{reader_name}' failed: {e}"),
+    }
+    let elapsed = start.elapsed();
+    if elapsed < NO_CARD_RETRY_DELAY {
+        thread::sleep((NO_CARD_RETRY_DELAY - elapsed).min(timeout.saturating_sub(elapsed)));
+    }
+}
 
 /// PC/SC reader name prefix for USB-connected YubiKeys.
 const YUBICO_READER_PREFIX: &str = "yubico yubikey";
@@ -360,28 +393,28 @@ impl PcscSmartCardConnection {
     /// 1. Try exclusive access (unless `YKMAN_NO_EXLUSIVE` env var is set).
     /// 2. Fall back to shared access.
     /// 3. If both fail, try killing `scdaemon` or `yubikey-agent` and retry.
-    /// 4. For USB devices (YubiKey Neo), retry up to 8 times on "no card"
-    ///    errors since the card may not be ready immediately after insertion.
+    /// 4. For USB devices, wait up to [`NO_CARD_TIMEOUT`] for a card to appear
+    ///    on "no card" errors: the card may not be ready immediately after
+    ///    insertion, and older YubiKeys (NEO) briefly eject it when another
+    ///    interface is used.
     pub fn open(reader_name: &str) -> Result<Self, PcscError> {
         let is_usb = is_reader_usb(reader_name);
-        let max_attempts = if is_usb { 9 } else { 1 };
-        let mut last_err = None;
+        let deadline = Instant::now() + NO_CARD_TIMEOUT;
 
-        for attempt in 0..max_attempts {
+        loop {
             match Self::open_inner(reader_name, true) {
                 Ok(conn) => return Ok(conn),
-                Err(e) if is_usb && e.is_no_card() && attempt + 1 < max_attempts => {
-                    log::debug!(
-                        "SmartCard not ready (attempt {}), retrying in 500ms...",
-                        attempt + 1
-                    );
-                    thread::sleep(Duration::from_millis(500));
-                    last_err = Some(e);
+                Err(e) if is_usb && e.is_no_card() => {
+                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() {
+                        return Err(e);
+                    }
+                    log::debug!("SmartCard not ready, waiting up to {remaining:?} for the card");
+                    wait_for_card(reader_name, remaining);
                 }
                 Err(e) => return Err(e),
             }
         }
-        Err(last_err.unwrap())
     }
 
     fn open_inner(reader_name: &str, retry: bool) -> Result<Self, PcscError> {
@@ -414,13 +447,11 @@ impl PcscSmartCardConnection {
         // Try shared
         match Self::new(reader_name, false) {
             Ok(conn) => Ok(conn),
-            Err(e) => {
-                if retry && kill_pcsc_blockers() {
-                    Self::open_inner(reader_name, false)
-                } else {
-                    Err(e)
-                }
+            // Killing other smart card users can't help when there is no card.
+            Err(e) if retry && !e.is_no_card() && kill_pcsc_blockers() => {
+                Self::open_inner(reader_name, false)
             }
+            Err(e) => Err(e),
         }
     }
 

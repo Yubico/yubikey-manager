@@ -198,35 +198,21 @@ impl LocalYubiKeyDevice {
     /// Open a SmartCard (PC/SC) connection to this device.
     ///
     /// Requires that this device was discovered over CCID (i.e. has a reader
-    /// name). Attempts exclusive access first, falling back to shared.
+    /// name). Attempts exclusive access first, falling back to shared, and
+    /// waits briefly for the card if the reader is momentarily empty.
     #[cfg(feature = "pcsc")]
     pub fn open_smartcard(&self) -> Result<PcscSmartCardConnection, DeviceError> {
         let reader = self
             .reader_name
             .as_deref()
             .ok_or(DeviceError::CcidUnavailable)?;
-
-        let mut last_err = None;
-        for attempt in 0..9 {
-            match PcscSmartCardConnection::open(reader) {
-                Ok(conn) => return Ok(conn),
-                Err(e) => {
-                    if attempt < 8 && e.is_no_card() {
-                        log::debug!(
-                            "SmartCard not ready (attempt {}), retrying in 500ms...",
-                            attempt + 1
-                        );
-                        thread::sleep(Duration::from_millis(500));
-                        last_err = Some(e);
-                    } else if e.is_sharing_violation() {
-                        return Err(DeviceError::CcidUnavailable);
-                    } else {
-                        return Err(e.into());
-                    }
-                }
+        PcscSmartCardConnection::open(reader).map_err(|e| {
+            if e.is_sharing_violation() {
+                DeviceError::CcidUnavailable
+            } else {
+                e.into()
             }
-        }
-        Err(last_err.unwrap().into())
+        })
     }
 
     /// Open a SmartCard (PC/SC) connection to this device.
@@ -1042,7 +1028,8 @@ impl UsbGroup {
 /// order, so callers should list the preferred interface to read first.
 ///
 /// A reader that cannot be read is tolerated if its device is identified
-/// through another interface; a HID interface that cannot be read is an error.
+/// through another interface, and left out of the device entirely if it has
+/// no card; a HID interface that cannot be read is an error.
 fn assemble_usb_devices(
     interfaces: Vec<ScannedInterface>,
     counts: &HashMap<u16, usize>,
@@ -1121,12 +1108,29 @@ fn assemble_usb_devices(
 
     for (iface, e) in unread_readers {
         match find_group(&groups, &iface) {
+            // An empty reader stays unusable for this process, so don't
+            // make every caller wait for its card again.
+            Some(_) if is_card_absent(&e) => {
+                log::debug!("Ignoring reader '{}' without a card", iface.path);
+            }
             Some(i) => groups[i].add_interface(&iface),
             None => return Err(e),
         }
     }
 
     Ok(groups.into_iter().map(|g| g.device).collect())
+}
+
+/// Whether `e` reports that a reader has no card, after waiting for one.
+fn is_card_absent(e: &DeviceError) -> bool {
+    #[cfg(feature = "pcsc")]
+    if let DeviceError::Transport(source) = e {
+        return source
+            .downcast_ref::<PcscError>()
+            .is_some_and(PcscError::is_no_card);
+    }
+    let _ = e;
+    false
 }
 
 // ---------------------------------------------------------------------------
@@ -1903,5 +1907,37 @@ mod tests {
             Err(DeviceError::CcidUnavailable)
         });
         assert!(matches!(result, Err(DeviceError::CcidUnavailable)));
+    }
+
+    #[test]
+    #[cfg(feature = "pcsc")]
+    fn assemble_leaves_out_an_empty_reader_when_identified_otherwise() {
+        let no_card = || DeviceError::from(PcscError::Pcsc(::pcsc::Error::NoSmartcard));
+        assert!(is_card_absent(&no_card()));
+        assert!(!is_card_absent(&DeviceError::CcidUnavailable));
+
+        let interfaces = vec![
+            scanned(InterfaceKind::Reader, "reader0", 0x407, Some("a")),
+            scanned(InterfaceKind::Otp, "otp0", 0x407, Some("a")),
+        ];
+        let devices =
+            assemble_usb_devices(
+                interfaces,
+                &HashMap::from([(0x407, 1)]),
+                |iface| match iface.kind {
+                    InterfaceKind::Reader => Err(no_card()),
+                    _ => Ok((info_with_serial(Some(5)), Transport::Usb, None)),
+                },
+            )
+            .unwrap();
+        assert_eq!(devices.len(), 1);
+        assert_eq!(devices[0].reader_name, None);
+        assert_eq!(devices[0].hid_path.as_deref(), Some("otp0"));
+
+        // A lone empty reader is still an error.
+        let interfaces = vec![scanned(InterfaceKind::Reader, "reader0", 0x407, Some("a"))];
+        let result =
+            assemble_usb_devices(interfaces, &HashMap::from([(0x407, 1)]), |_| Err(no_card()));
+        assert!(is_card_absent(&result.unwrap_err()));
     }
 }

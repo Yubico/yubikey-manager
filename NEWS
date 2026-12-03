@@ -17,6 +17,7 @@
  ** CLI: Clear a stored PIV management key when changing it with "--pin", and warn when it can't be cleared.
  ** CLI: Remove the unnecessary PIN prompt from "piv keys generate" when management-key authentication does not require a PIN.
  ** CLI: Restore "--derivation-password" for "hsmauth credentials derive" and "--management-password" for "hsmauth credentials change-password".
+ ** CLI: Fail fast when a USB YubiKey's smart card reader has no card (e.g. on macOS without a logged-in user session): wait at most 3 seconds once instead of nearly a minute, and show "ykman info" without storage information instead of failing.
  ** Library: Add ykman::pki with helpers for reading private keys and certificates from PEM, DER and PKCS#12 data.
  ** Library: Group USB interfaces into YubiKeys using the operating system's view of the USB device (Windows, Linux, and partially macOS) instead of relying only on serial number and PID heuristics, fixing devices disappearing when the serial number is hidden or when several same-model keys without serials are connected, and reading DeviceInfo once per YubiKey instead of once per interface.
  ** Windows: Link the C runtime statically so ykman and the service no longer require the Visual C++ Redistributable.
