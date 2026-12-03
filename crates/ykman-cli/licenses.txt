@@ -1,6 +1,6 @@
 Third-party licenses for ykman
 ================================
-Apache License 2.0 (242 crates)
+Apache License 2.0 (244 crates)
 MIT License (32 crates)
 BSD 3-Clause "New" or "Revised" License (3 crates)
 Mozilla Public License 2.0 (2 crates)
@@ -434,7 +434,7 @@ Used by:
   - cmov 0.5.4
   - ctutils 0.4.8
   - flagset 0.4.7
-  - zeroize 1.9.1
+  - zeroize 1.9.2
   - zeroize_derive 1.5.0
 --------------------------------------------------------------------------------
 
@@ -879,10 +879,12 @@ Used by:
   - windows-future 0.3.2
   - windows-implement 0.60.2
   - windows-interface 0.59.3
+  - windows-link 0.101.0
   - windows-link 0.2.1
   - windows-numerics 0.3.1
   - windows-result 0.4.1
   - windows-strings 0.5.1
+  - windows-sys 0.101.0
   - windows-sys 0.48.0
   - windows-sys 0.61.2
   - windows-targets 0.48.5
@@ -1102,7 +1104,7 @@ Used by:
 --------------------------------------------------------------------------------
 Apache License 2.0 (Apache-2.0)
 Used by:
-  - zerocopy 0.8.63
+  - zerocopy 0.8.66
 --------------------------------------------------------------------------------
                                  Apache License
                            Version 2.0, January 2004
@@ -1311,11 +1313,12 @@ Used by:
 --------------------------------------------------------------------------------
 Apache License 2.0 (Apache-2.0)
 Used by:
-  - clap 4.6.7
-  - clap_builder 4.6.7
-  - clap_complete 4.6.11
-  - clap_derive 4.6.7
-  - clap_lex 1.1.1
+  - anstream 1.0.1
+  - clap 4.6.10
+  - clap_builder 4.6.10
+  - clap_complete 4.6.12
+  - clap_derive 4.6.9
+  - clap_lex 1.1.2
 --------------------------------------------------------------------------------
                                  Apache License
                            Version 2.0, January 2004
@@ -1524,14 +1527,13 @@ Used by:
 --------------------------------------------------------------------------------
 Apache License 2.0 (Apache-2.0)
 Used by:
-  - anstream 1.0.0
-  - anstyle-parse 1.0.0
-  - anstyle-query 1.1.5
-  - anstyle-wincon 3.0.11
-  - anstyle 1.0.14
+  - anstyle-parse 1.0.1
+  - anstyle-query 1.1.6
+  - anstyle-wincon 3.0.12
+  - anstyle 1.0.15
   - base32 0.5.1
-  - colorchoice 1.0.5
-  - crc32fast 1.5.5
+  - colorchoice 1.0.6
+  - crc32fast 1.5.6
   - hex 0.4.3
   - is_terminal_polyfill 1.70.2
   - once_cell_polyfill 1.70.2
@@ -2361,7 +2363,7 @@ limitations under the License.
 --------------------------------------------------------------------------------
 Apache License 2.0 (Apache-2.0)
 Used by:
-  - ctrlc 3.5.2
+  - ctrlc 3.5.3
 --------------------------------------------------------------------------------
                               Apache License
                         Version 2.0, January 2004
@@ -3404,9 +3406,9 @@ limitations under the License.
 --------------------------------------------------------------------------------
 Apache License 2.0 (Apache-2.0)
 Used by:
-  - apple-native-keyring-store 1.0.2
-  - dbus-secret-service-keyring-store 1.0.1
-  - keyring-core 1.0.1
+  - apple-native-keyring-store 1.0.3
+  - dbus-secret-service-keyring-store 1.1.0
+  - keyring-core 1.1.0
 --------------------------------------------------------------------------------
                               Apache License
                         Version 2.0, January 2004
@@ -3831,7 +3833,7 @@ Used by:
   - core-foundation 0.10.1
   - crossbeam-utils 0.8.23
   - curve25519-dalek-derive 0.1.1
-  - dbus-secret-service 4.1.0
+  - dbus-secret-service 4.2.0
   - der-parser 10.0.0
   - displaydoc 0.2.7
   - equivalent 1.0.3
@@ -3840,7 +3842,7 @@ Used by:
   - flate2 1.1.11
   - group 0.14.0
   - hashbrown 0.14.5
-  - hashbrown 0.17.1
+  - hashbrown 0.17.2
   - heck 0.5.0
   - hermit-abi 0.3.9
   - indexmap 2.14.2
@@ -3861,16 +3863,16 @@ Used by:
   - oid-registry 0.8.1
   - once_cell 1.21.4
   - parking_lot_core 0.9.12
-  - regex-automata 0.4.18
-  - regex-syntax 0.8.11
-  - regex 1.13.1
+  - regex-automata 0.4.19
+  - regex-syntax 0.8.12
+  - regex 1.13.2
   - ron 0.12.3
   - rusticata-macros 4.1.0
   - rustix 1.1.6
   - scopeguard 1.2.0
   - security-framework-sys 2.17.0
   - security-framework 3.7.0
-  - smallvec 1.16.5
+  - smallvec 1.16.6
   - uuid 1.26.1
   - wasi 0.11.1+wasi-snapshot-preview1
   - wasm-bindgen-macro-support 0.2.130
@@ -4762,7 +4764,7 @@ Used by:
   - sec1 0.8.1
   - sha1 0.10.7
   - sha2 0.10.9
-  - sha2 0.11.1
+  - sha2 0.11.3
   - sha3 0.12.0
   - shake 0.1.0
   - signature 2.2.0
@@ -6220,8 +6222,8 @@ Apache License
 --------------------------------------------------------------------------------
 Apache License 2.0 (Apache-2.0)
 Used by:
-  - android_system_properties 0.1.6
-  - anyhow 1.0.104
+  - android_system_properties 0.1.7
+  - anyhow 1.0.105
   - asn1-rs-impl 0.2.0
   - cms 0.2.3
   - dirs-sys 0.5.0
@@ -6233,7 +6235,7 @@ Used by:
   - miniz_oxide 0.9.1
   - num-conv 0.2.2
   - p12-keystore 0.2.1
-  - pin-project-lite 0.2.17
+  - pin-project-lite 0.2.19
   - portable-atomic-util 0.2.8
   - portable-atomic 1.15.0
   - proc-macro2 1.0.107
@@ -6620,10 +6622,11 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 --------------------------------------------------------------------------------
 BSD 3-Clause "New" or "Revised" License (BSD-3-Clause)
 Used by:
-  - curve25519-dalek 5.0.0
+  - curve25519-dalek 5.1.0
 --------------------------------------------------------------------------------
 Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
 Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
+Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are
@@ -7016,11 +7019,11 @@ SOFTWARE.
 MIT License (MIT)
 Used by:
   - aho-corasick 1.1.5
-  - byteorder 1.5.0
-  - jiff-core 1.0.0
+  - byteorder 1.5.1
+  - jiff-core 1.1.0
   - jiff-tzdb-platform 1.0.0
   - jiff-tzdb 1.0.0
-  - jiff 1.0.0
+  - jiff 1.1.0
   - memchr 2.8.3
 --------------------------------------------------------------------------------
 The MIT License (MIT)
@@ -7050,7 +7053,7 @@ THE SOFTWARE.
 MIT License (MIT)
 Used by:
   - nix 0.30.1
-  - nix 0.31.3
+  - nix 0.32.0
 --------------------------------------------------------------------------------
 The MIT License (MIT)
 
