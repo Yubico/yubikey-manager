@@ -380,6 +380,7 @@ fn format_credential_error(
     use yubikit::hsmauth::HsmAuthError;
     use yubikit::smartcard::SmartCardError;
     match e {
+        HsmAuthError::NotSupported(message) => message.clone(),
         HsmAuthError::InvalidPin(retries) => {
             if *retries > 0 {
                 format!(

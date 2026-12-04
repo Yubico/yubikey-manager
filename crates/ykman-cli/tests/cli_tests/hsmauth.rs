@@ -1,4 +1,7 @@
-use super::common::{DEFAULT_HSMAUTH_MANAGEMENT_KEY, fixture_path, hsmauth_reset, ykman_dev};
+use super::common::{
+    DEFAULT_HSMAUTH_MANAGEMENT_KEY, device_version, fixture_path, hsmauth_reset,
+    skip_before_version, ykman_dev,
+};
 use predicates::prelude::*;
 use rstest::rstest;
 
@@ -126,6 +129,9 @@ fn test_hsmauth_add_symmetric_and_list() {
 #[test]
 fn test_hsmauth_change_credential_password() {
     require_capability!("YubiHSM Auth");
+    if skip_before_version((5, 8, 0), "YubiHSM Auth credential password change") {
+        return;
+    }
     let management_key = prepare_hsmauth_for_credentials();
     const ADMIN_SET_PASSWORD: &str = "P4!sW7#kD2$hL8x%";
 
@@ -174,6 +180,32 @@ fn test_hsmauth_change_credential_password() {
         .success();
 
     hsmauth_reset();
+}
+
+#[test]
+fn test_hsmauth_change_credential_password_unsupported_firmware() {
+    require_capability!("YubiHSM Auth");
+    match device_version() {
+        Some(version) if version < (5, 8, 0) => {}
+        _ => skip!("requires firmware earlier than 5.8.0"),
+    }
+
+    ykman_dev()
+        .args([
+            "hsmauth",
+            "credentials",
+            "change-password",
+            "test-cred",
+            "-c",
+            HSMAUTH_CREDENTIAL_PASSWORD,
+            "-n",
+            "P4!sW7#kD2$hL8x%",
+        ])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(
+            "Changing a YubiHSM Auth credential password requires version 5.8.0 or later",
+        ));
 }
 
 #[test]
