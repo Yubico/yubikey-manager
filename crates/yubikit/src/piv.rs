@@ -1364,7 +1364,25 @@ fn decompress_certificate(cert_data: &[u8]) -> Result<Vec<u8>, PivError> {
     ))
 }
 
-/// Check if a key type is supported by a specific YubiKey firmware version.
+/// Check firmware requirements for a PIV key's PIN and touch policies.
+pub fn check_key_policy_support(
+    version: Version,
+    pin_policy: PinPolicy,
+    touch_policy: TouchPolicy,
+) -> Result<(), PivError> {
+    if touch_policy != TouchPolicy::Default || pin_policy != PinPolicy::Default {
+        require_version(version, Version(4, 0, 0), "PIN/touch policy")?;
+    }
+    if touch_policy == TouchPolicy::Cached {
+        require_version(version, Version(4, 3, 0), "cached touch policy")?;
+    }
+    Ok(())
+}
+
+/// Minimum firmware version for moving or deleting a PIV key.
+pub const MOVE_DELETE_KEY_MIN_VERSION: Version = Version(5, 7, 0);
+
+/// Check whether the given key parameters are supported by this YubiKey.
 pub fn check_key_support(
     version: Version,
     key_type: KeyType,
@@ -1376,12 +1394,7 @@ pub fn check_key_support(
     if key_type == KeyType::EccP384 {
         require_version(version, Version(4, 0, 0), "ECC P-384")?;
     }
-    if touch_policy != TouchPolicy::Default || pin_policy != PinPolicy::Default {
-        require_version(version, Version(4, 0, 0), "PIN/touch policy")?;
-    }
-    if touch_policy == TouchPolicy::Cached {
-        require_version(version, Version(4, 3, 0), "cached touch policy")?;
-    }
+    check_key_policy_support(version, pin_policy, touch_policy)?;
 
     // ROCA
     if version >= Version(4, 2, 0)
@@ -2442,7 +2455,7 @@ impl<C: SmartCardConnection> PivSession<C> {
     /// Move key from one slot to another. Requires firmware >= 5.7.0.
     pub fn move_key(&mut self, from_slot: Slot, to_slot: Slot) -> Result<(), PivError> {
         log::debug!("Moving key from slot {:?} to {:?}", from_slot, to_slot);
-        require_version(self.version, Version(5, 7, 0), "move_key")?;
+        require_version(self.version, MOVE_DELETE_KEY_MIN_VERSION, "move_key")?;
         self.protocol
             .send_apdu(0, INS_MOVE_KEY, to_slot as u8, from_slot as u8, &[])?;
         log::info!("Key moved from slot {:?} to {:?}", from_slot, to_slot);
@@ -2452,7 +2465,7 @@ impl<C: SmartCardConnection> PivSession<C> {
     /// Delete a key in a slot. Requires firmware >= 5.7.0.
     pub fn delete_key(&mut self, slot: Slot) -> Result<(), PivError> {
         log::debug!("Deleting key in slot {:?}", slot);
-        require_version(self.version, Version(5, 7, 0), "delete_key")?;
+        require_version(self.version, MOVE_DELETE_KEY_MIN_VERSION, "delete_key")?;
         self.protocol
             .send_apdu(0, INS_MOVE_KEY, 0xFF, slot as u8, &[])?;
         log::info!("Key deleted from slot {:?}", slot);

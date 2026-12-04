@@ -1182,6 +1182,22 @@ pub fn run_access_set_min_length(
     })
 }
 
+fn require_credential_management(info: &Info) -> Result<()> {
+    if !CredentialManagement::<Box<dyn FidoConnection + Send>>::is_supported(info) {
+        return Err(anyhow!(
+            "Credential management is not supported on this YubiKey."
+        ));
+    }
+    Ok(())
+}
+
+fn require_biometrics(info: &Info) -> Result<()> {
+    if !BioEnrollment::<Box<dyn FidoConnection + Send>>::is_supported(info) {
+        return Err(anyhow!("Fingerprints are not supported on this YubiKey."));
+    }
+    Ok(())
+}
+
 pub fn run_credentials_list(
     dev: &dyn YubiKeyDevice,
     scp_params: &ScpParams,
@@ -1189,18 +1205,7 @@ pub fn run_credentials_list(
     csv: bool,
 ) -> Result<()> {
     with_fido_session!(dev, scp_params, |ctap2, ctap_info| {
-        if !ctap_info
-            .options
-            .get("credMgmt")
-            .or(ctap_info.options.get("credentialMgmtPreview"))
-            .copied()
-            .unwrap_or(false)
-        {
-            return Err(anyhow!(
-                "Credential management is not supported on this YubiKey.".to_string(),
-            ));
-        }
-
+        require_credential_management(&ctap_info)?;
         let pin_str = require_pin_from_info(&ctap_info, pin, "Credential Management")?;
         let mut client_pin =
             ClientPin::new(ctap2).map_err(|(e, _)| anyhow!("Failed to create ClientPin: {e}"))?;
@@ -1330,6 +1335,7 @@ pub fn run_credentials_delete(
     force: bool,
 ) -> Result<()> {
     with_fido_session!(dev, scp_params, |ctap2, ctap_info| {
+        require_credential_management(&ctap_info)?;
         let pin_str = require_pin_from_info(&ctap_info, pin, "Credential Management")?;
         let mut client_pin =
             ClientPin::new(ctap2).map_err(|(e, _)| anyhow!("Failed to create ClientPin: {e}"))?;
@@ -1410,6 +1416,13 @@ pub fn run_credentials_update(
     }
 
     with_fido_session!(dev, scp_params, |ctap2, ctap_info| {
+        require_credential_management(&ctap_info)?;
+        // Updating user information requires standard, not preview, credential management.
+        if ctap_info.options.get("credMgmt") != Some(&true) {
+            return Err(anyhow!(
+                "Credential update is not supported on this YubiKey."
+            ));
+        }
         let pin_str = require_pin_from_info(&ctap_info, pin, "Credential Management")?;
         let mut client_pin =
             ClientPin::new(ctap2).map_err(|(e, _)| anyhow!("Failed to create ClientPin: {e}"))?;
@@ -1419,12 +1432,6 @@ pub fn run_credentials_update(
 
         let mut credman = CredentialManagement::new(session, protocol, token)
             .map_err(|(e, _)| anyhow!("Failed to create credential manager: {e}"))?;
-
-        if !credman.is_update_supported() {
-            return Err(anyhow!(
-                "Credential update is not supported on this YubiKey.".to_string(),
-            ));
-        }
 
         let search = credential_id.trim_end_matches('.').to_lowercase();
 
@@ -1489,12 +1496,7 @@ pub fn run_fingerprints_list(
     pin: Option<&str>,
 ) -> Result<()> {
     with_fido_session!(dev, scp_params, |ctap2, ctap_info| {
-        if !ctap_info.options.contains_key("bioEnroll") {
-            return Err(anyhow!(
-                "Fingerprints are not supported on this YubiKey.".to_string(),
-            ));
-        }
-
+        require_biometrics(&ctap_info)?;
         let pin_str = require_pin_from_info(&ctap_info, pin, "Biometrics")?;
         let mut client_pin =
             ClientPin::new(ctap2).map_err(|(e, _)| anyhow!("Failed to create ClientPin: {e}"))?;
@@ -1541,6 +1543,7 @@ pub fn run_fingerprints_add(
     }
 
     with_fido_session!(dev, scp_params, |ctap2, ctap_info| {
+        require_biometrics(&ctap_info)?;
         let pin_str = require_pin_from_info(&ctap_info, pin, "Biometrics")?;
         let mut client_pin =
             ClientPin::new(ctap2).map_err(|(e, _)| anyhow!("Failed to create ClientPin: {e}"))?;
@@ -1625,7 +1628,9 @@ pub fn run_fingerprints_rename(
         ));
     }
 
+    let key = hex::decode(template_id).map_err(|e| anyhow!("Invalid template ID hex: {e}"))?;
     with_fido_session!(dev, scp_params, |ctap2, ctap_info| {
+        require_biometrics(&ctap_info)?;
         let pin_str = require_pin_from_info(&ctap_info, pin, "Biometrics")?;
         let mut client_pin =
             ClientPin::new(ctap2).map_err(|(e, _)| anyhow!("Failed to create ClientPin: {e}"))?;
@@ -1635,8 +1640,6 @@ pub fn run_fingerprints_rename(
 
         let mut bio = BioEnrollment::new(session, protocol, token)
             .map_err(|(e, _)| anyhow!("Failed to initialize bio enrollment: {e}"))?;
-
-        let key = hex::decode(template_id).map_err(|e| anyhow!("Invalid template ID hex: {e}"))?;
 
         bio.set_name(&key, name)
             .map_err(|e| anyhow!("Failed to rename fingerprint: {e}"))?;
@@ -1652,7 +1655,10 @@ pub fn run_fingerprints_delete(
     pin: Option<&str>,
     force: bool,
 ) -> Result<()> {
+    let key =
+        hex::decode(template_id).map_err(|_| anyhow!("Invalid template ID hex: {template_id}"))?;
     with_fido_session!(dev, scp_params, |ctap2, ctap_info| {
+        require_biometrics(&ctap_info)?;
         let pin_str = require_pin_from_info(&ctap_info, pin, "Biometrics")?;
         let mut client_pin =
             ClientPin::new(ctap2).map_err(|(e, _)| anyhow!("Failed to create ClientPin: {e}"))?;
@@ -1662,9 +1668,6 @@ pub fn run_fingerprints_delete(
 
         let mut bio = BioEnrollment::new(session, protocol, token)
             .map_err(|(e, _)| anyhow!("Failed to initialize bio enrollment: {e}"))?;
-
-        let key = hex::decode(template_id)
-            .map_err(|_| anyhow!("Invalid template ID hex: {template_id}"))?;
 
         if !force && !confirm(&format!("Delete fingerprint {template_id}?")) {
             return Err(anyhow!("Aborted by user."));

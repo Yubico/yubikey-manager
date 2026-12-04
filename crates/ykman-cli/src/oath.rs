@@ -9,7 +9,7 @@ use yubikit::device::YubiKeyDevice;
 use yubikit::management::{Capability, DeviceInfo};
 use yubikit::oath::{
     Credential, CredentialData, HashAlgorithm, OathAccessKey, OathError, OathSession, OathType,
-    format_cred_id, parse_b32_key,
+    RENAME_CREDENTIAL_MIN_VERSION, format_cred_id, parse_b32_key,
 };
 use yubikit::smartcard::{SmartCardError, Sw};
 use zeroize::Zeroizing;
@@ -263,6 +263,13 @@ pub enum OathAccountAction {
 }
 
 impl OathAction {
+    pub fn check_support(&self, dev: &dyn YubiKeyDevice) -> Result<()> {
+        if let Self::Accounts(OathAccountAction::Add { algorithm, .. }) = self {
+            require_algorithm_support(dev.info(), (*algorithm).into())?;
+        }
+        Ok(())
+    }
+
     pub fn run(self, dev: &dyn YubiKeyDevice, scp_params: &ScpParams) -> Result<()> {
         match self {
             Self::Info => run_info(dev, scp_params),
@@ -474,15 +481,23 @@ fn open_session<'a>(
 ) -> Result<OathSession<impl yubikit::smartcard::SmartCardConnection + use<'a>>> {
     let scp_config = scp::resolve_scp_for_app(dev, scp_params, Capability::OATH, "OATH")?;
     let mut session = new_oath_session(dev, &scp_config)?;
+    unlock_session(&mut session, password, remember)?;
+    Ok(session)
+}
 
+fn unlock_session(
+    session: &mut OathSession<impl yubikit::smartcard::SmartCardConnection>,
+    password: Option<&str>,
+    remember: bool,
+) -> Result<()> {
     if session.locked() {
         let mut keys = oath_keys()?;
 
         // 1. Explicit password from CLI
         if let Some(pw) = password {
             let key = session.derive_key(pw);
-            validate_and_remember(&mut session, &key, remember, &mut keys)?;
-            return Ok(session);
+            validate_and_remember(session, &key, remember, &mut keys)?;
+            return Ok(());
         }
 
         // 2. Try stored key
@@ -492,7 +507,7 @@ fn open_session<'a>(
                 Ok(hex_key) => match hex::decode(&hex_key) {
                     Ok(key_bytes) => match OathAccessKey::new(&key_bytes) {
                         Ok(key) => match session.validate(&key) {
-                            Ok(()) => return Ok(session),
+                            Ok(()) => return Ok(()),
                             Err(_) => {
                                 log::debug!("Remembered key incorrect, removing");
                                 let _ = keys.remove(&device_id);
@@ -517,13 +532,13 @@ fn open_session<'a>(
         // 3. Prompt interactively
         let pw = crate::util::prompt_secret("Enter OATH password")?;
         let key = session.derive_key(&pw);
-        validate_and_remember(&mut session, &key, remember, &mut keys)?;
+        validate_and_remember(session, &key, remember, &mut keys)?;
     } else if password.is_some() {
         return Err(anyhow!(
             "Password provided, but no password is set on this YubiKey's OATH application."
         ));
     }
-    Ok(session)
+    Ok(())
 }
 
 fn now_timestamp() -> u64 {
@@ -919,6 +934,8 @@ pub fn run_accounts_add(
     force: bool,
 ) -> Result<()> {
     require_fips_approved(dev.info(), Capability::OATH, "prior to adding accounts")?;
+    let oath_type: OathType = oath_type.into();
+    let hash_algorithm: HashAlgorithm = algorithm.into();
     let pskc = match &output {
         Some(output) => {
             let serial = dev.info().serial.ok_or_else(|| {
@@ -928,9 +945,6 @@ pub fn run_accounts_add(
         }
         None => None,
     };
-    let oath_type: OathType = oath_type.into();
-    let hash_algorithm: HashAlgorithm = algorithm.into();
-    require_algorithm_support(dev.info(), hash_algorithm)?;
     let digits = digits.as_u8();
 
     let secret_bytes = if let Some(s) = secret {
@@ -946,15 +960,10 @@ pub fn run_accounts_add(
         }
         key
     } else {
-        loop {
-            match crate::util::prompt_bytes(
-                "Enter a secret key",
-                &crate::util::ByteFormat::base32(crate::util::ByteLen::Any).masked(),
-            ) {
-                Ok(k) => break k,
-                Err(e) => eprintln!("{e}"),
-            }
-        }
+        crate::util::prompt_bytes_retry(
+            "Enter a secret key",
+            &crate::util::ByteFormat::base32(crate::util::ByteLen::Any).masked(),
+        )?
     };
 
     let cred_data = CredentialData {
@@ -1052,7 +1061,14 @@ pub fn run_accounts_rename(
     new_name: &str,
     force: bool,
 ) -> Result<()> {
-    let mut session = open_session(dev, scp_params, password, remember)?;
+    let scp_config = scp::resolve_scp_for_app(dev, scp_params, Capability::OATH, "OATH")?;
+    let mut session = new_oath_session(dev, &scp_config)?;
+    if session.version() < RENAME_CREDENTIAL_MIN_VERSION {
+        return Err(anyhow!(
+            "Rename requires YubiKey {RENAME_CREDENTIAL_MIN_VERSION} or later"
+        ));
+    }
+    unlock_session(&mut session, password, remember)?;
     let creds = session
         .list_credentials()
         .map_err(|e| anyhow!("Failed to list: {e}"))?;

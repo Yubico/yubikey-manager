@@ -36,7 +36,7 @@ use ykman::keyboard;
 use ykman::logging;
 
 use context::CommandContext;
-use scp::{ScpInputs, ScpParams};
+use scp::ScpInputs;
 
 #[derive(Parser)]
 #[command(
@@ -405,18 +405,18 @@ fn run() -> Result<()> {
         _ => {}
     }
 
-    let scp_params = scp::parse_scp_params(ScpInputs {
+    let scp_inputs = ScpInputs {
         scp_cred: &cli.scp_cred,
         scp_ca: cli.scp_ca.as_deref(),
         scp_sd: cli.scp_sd.as_deref(),
         scp_oce: cli.scp_oce.as_deref(),
         scp_password: cli.scp_password.as_deref(),
-    })?;
-    let ctx = CommandContext::new(cli.device, scp_params.clone());
+    };
+    let ctx = CommandContext::new(cli.device);
 
     let command = command_or_help(command);
 
-    run_command(command, cli.device, &ctx, &scp_params)?;
+    run_command(command, cli.device, &ctx, scp_inputs)?;
     Ok(())
 }
 
@@ -424,8 +424,12 @@ fn run_command(
     command: Commands,
     device_filter: Option<u32>,
     ctx: &CommandContext,
-    scp_params: &ScpParams,
+    scp_inputs: ScpInputs<'_>,
 ) -> Result<()> {
+    let load_scp = |dev: &dyn yubikit::device::YubiKeyDevice| {
+        scp_inputs.check_version(dev)?;
+        scp::parse_scp_params(scp_inputs)
+    };
     match command {
         Commands::Diagnose
         | Commands::Licenses
@@ -449,7 +453,8 @@ fn run_command(
         }
         Commands::Oath { action } => {
             let dev = ctx.device_for(Capability::OATH)?;
-            action.run(dev.as_ref(), scp_params)
+            action.check_support(dev.as_ref())?;
+            action.run(dev.as_ref(), &load_scp(dev.as_ref())?)
         }
         Commands::Otp {
             access_code: parent_access_code,
@@ -463,31 +468,34 @@ fn run_command(
                 return Ok(());
             }
             let dev = ctx.device_for(Capability::OTP)?;
-            action.run(dev.as_ref(), scp_params, &parent_access_code)
+            action.run(dev.as_ref(), &load_scp(dev.as_ref())?, &parent_access_code)
         }
         Commands::Piv { action } => {
             let dev = ctx.device_for(Capability::PIV)?;
-            action.run(dev.as_ref(), scp_params)
+            action.check_support(dev.as_ref())?;
+            action.run(dev.as_ref(), &load_scp(dev.as_ref())?)
         }
         Commands::Fido { action } => {
-            let mut dev = ctx.device_with_scp_check()?;
-            action.run(dev.as_mut(), scp_params)
+            let mut dev = ctx.device()?;
+            let scp_params = load_scp(dev.as_ref())?;
+            action.run(dev.as_mut(), &scp_params)
         }
         Commands::Openpgp { action } => {
             let dev = ctx.device_for(Capability::OPENPGP)?;
-            action.run(dev.as_ref(), scp_params)
+            action.run(dev.as_ref(), &load_scp(dev.as_ref())?)
         }
         Commands::Hsmauth { action } => {
             let dev = ctx.device_for(Capability::HSMAUTH)?;
-            action.run(dev.as_ref(), scp_params)
+            action.check_support(dev.as_ref())?;
+            action.run(dev.as_ref(), &load_scp(dev.as_ref())?)
         }
         Commands::SecurityDomain { action } => {
             let dev = ctx.device_with_min_version(Version(5, 3, 0), "Security Domain")?;
-            action.run(dev.as_ref(), scp_params)
+            action.run(dev.as_ref(), &load_scp(dev.as_ref())?)
         }
         Commands::Apdu { args } => {
             let dev = ctx.device()?;
-            args.run(dev.as_ref(), scp_params)
+            args.run(dev.as_ref(), &load_scp(dev.as_ref())?)
         }
     }
 }

@@ -7,16 +7,14 @@ use yubikit::management::{Capability, ReleaseType};
 use yubikit::platform::device::scan_usb_devices;
 
 use crate::list;
-use crate::scp::ScpParams;
 
 pub struct CommandContext {
     serial: Option<u32>,
-    scp_params: ScpParams,
 }
 
 impl CommandContext {
-    pub fn new(serial: Option<u32>, scp_params: ScpParams) -> Self {
-        Self { serial, scp_params }
+    pub fn new(serial: Option<u32>) -> Self {
+        Self { serial }
     }
 
     pub fn device(&self) -> Result<Box<dyn YubiKeyDevice>> {
@@ -28,13 +26,6 @@ impl CommandContext {
     pub fn device_for(&self, capability: Capability) -> Result<Box<dyn YubiKeyDevice>> {
         let dev = self.device()?;
         check_capability(dev.as_ref(), capability)?;
-        self.check_scp_version(dev.as_ref())?;
-        Ok(dev)
-    }
-
-    pub fn device_with_scp_check(&self) -> Result<Box<dyn YubiKeyDevice>> {
-        let dev = self.device()?;
-        self.check_scp_version(dev.as_ref())?;
         Ok(dev)
     }
 
@@ -45,12 +36,7 @@ impl CommandContext {
     ) -> Result<Box<dyn YubiKeyDevice>> {
         let dev = self.device()?;
         check_version(dev.as_ref(), required, feature)?;
-        self.check_scp_version(dev.as_ref())?;
         Ok(dev)
-    }
-
-    fn check_scp_version(&self, dev: &dyn YubiKeyDevice) -> Result<()> {
-        check_scp_version(dev, &self.scp_params)
     }
 }
 
@@ -173,21 +159,6 @@ pub fn check_version(dev: &dyn YubiKeyDevice, required: Version, feature: &str) 
     } else {
         Ok(())
     }
-}
-
-fn check_scp_version(dev: &dyn YubiKeyDevice, scp: &ScpParams) -> Result<()> {
-    if scp.scp03_keys.is_some() {
-        check_version(dev, Version(5, 3, 0), "SCP03")?;
-    }
-    if scp.scp11_private_key.is_some()
-        || !scp.scp11_certificates.is_empty()
-        || scp.sd_ref.is_some()
-        || scp.oce_ref.is_some()
-        || scp.ca_cert.is_some()
-    {
-        check_version(dev, Version(5, 7, 2), "SCP11")?;
-    }
-    Ok(())
 }
 
 fn apply_version_override(dev: &dyn YubiKeyDevice) {

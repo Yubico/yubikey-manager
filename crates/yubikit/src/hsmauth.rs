@@ -370,6 +370,12 @@ fn require_version(version: Version, required: Version, feature: &str) -> Result
     crate::core::require_version(version, required, feature).map_err(HsmAuthError::NotSupported)
 }
 
+/// Minimum firmware version for asymmetric credentials.
+pub const ASYMMETRIC_MIN_VERSION: Version = Version(5, 6, 0);
+
+/// Minimum firmware version for changing a credential password.
+pub const CHANGE_CREDENTIAL_PASSWORD_MIN_VERSION: Version = Version(5, 8, 0);
+
 /// Map APDU errors to InvalidPin where applicable, otherwise propagate.
 fn map_pin_error(e: SmartCardError) -> HsmAuthError {
     if let Some(sw) = e.sw()
@@ -629,7 +635,11 @@ impl<C: SmartCardConnection> HsmAuthSession<C> {
         touch_required: bool,
     ) -> Result<Credential, HsmAuthError> {
         log::debug!("Storing asymmetric credential");
-        require_version(self.version, Version(5, 6, 0), "put_credential_asymmetric")?;
+        require_version(
+            self.version,
+            ASYMMETRIC_MIN_VERSION,
+            "put_credential_asymmetric",
+        )?;
         let key_bytes = private_key.to_bytes();
         let result = self.put_credential(
             management_key,
@@ -657,7 +667,7 @@ impl<C: SmartCardConnection> HsmAuthSession<C> {
         log::debug!("Generating asymmetric credential");
         require_version(
             self.version,
-            Version(5, 6, 0),
+            ASYMMETRIC_MIN_VERSION,
             "generate_credential_asymmetric",
         )?;
         let result = self.put_credential(
@@ -716,7 +726,7 @@ impl<C: SmartCardConnection> HsmAuthSession<C> {
     ) -> Result<(), HsmAuthError> {
         require_version(
             self.version,
-            Version(5, 8, 0),
+            CHANGE_CREDENTIAL_PASSWORD_MIN_VERSION,
             "Changing a YubiHSM Auth credential password",
         )?;
         let p1 = if use_management_key { 1 } else { 0 };

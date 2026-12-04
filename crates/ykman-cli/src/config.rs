@@ -1,13 +1,14 @@
 use anyhow::{Result, anyhow};
 use clap::Subcommand;
 use yubikit::core::Connection;
-use yubikit::core::Transport;
+use yubikit::core::{Transport, Version};
 use yubikit::device::YubiKeyDevice;
 use yubikit::management::{
-    Capability, DeviceConfig, DeviceFlag, ManagementError, ManagementSession,
+    Capability, DeviceConfig, DeviceFlag, DeviceInfo, ManagementError, ManagementSession,
 };
 
 use crate::cli_enums::CliCapability;
+use crate::context::check_version;
 use crate::util::{
     ByteFormat, ByteLen, confirm, format_session_error, format_smartcard_connection_error,
     prompt_bytes, prompt_new_secret,
@@ -421,6 +422,7 @@ pub fn run_usb(
     chalresp_timeout: Option<u8>,
     force: bool,
 ) -> Result<()> {
+    check_version(dev, Version(5, 0, 0), "USB configuration")?;
     let info = dev.info();
     let usb_supported = info
         .supported_capabilities
@@ -501,6 +503,7 @@ pub fn run_nfc(
     restrict: bool,
     force: bool,
 ) -> Result<()> {
+    check_version(dev, Version(5, 0, 0), "NFC configuration")?;
     let info = dev.info();
     let nfc_supported = info
         .supported_capabilities
@@ -571,6 +574,7 @@ pub fn run_set_lock_code(
     generate: bool,
     force: bool,
 ) -> Result<()> {
+    check_version(dev, Version(5, 0, 0), "Configuration lock codes")?;
     let is_locked = dev.info().is_locked;
     if clear && !is_locked {
         eprintln!("No lock code is currently set.");
@@ -611,7 +615,30 @@ pub fn run_set_lock_code(
     Ok(())
 }
 
+/// Whether the YubiKey supports a full device reset over the given transport.
+fn device_reset_supported(info: &DeviceInfo, transport: Transport) -> bool {
+    // Only YubiKeys that support a full device reset report blocked applications.
+    if !info.reset_blocked.is_empty() {
+        return true;
+    }
+    let supports_piv = info
+        .supported_capabilities
+        .get(&transport)
+        .is_some_and(|supported| supported.contains(Capability::PIV));
+    info.form_factor.is_bio() && supports_piv
+}
+
 pub fn run_reset(dev: &dyn YubiKeyDevice, force: bool) -> Result<()> {
+    if !device_reset_supported(dev.info(), dev.transport()) {
+        return Err(anyhow!(
+            "Full device reset is not supported on this YubiKey. Use the reset command for the specific application instead."
+        ));
+    }
+    let conn = dev
+        .open_smartcard()
+        .map_err(|e| format_smartcard_connection_error("management", e))?;
+    let mut session =
+        ManagementSession::new(conn).map_err(|(e, _)| format_session_error("management", e))?;
     if !force {
         eprintln!("WARNING! This will delete all stored data and restore factory settings.");
         if !confirm("Proceed?") {
@@ -619,11 +646,6 @@ pub fn run_reset(dev: &dyn YubiKeyDevice, force: bool) -> Result<()> {
         }
     }
     eprintln!("Resetting YubiKey data...");
-    let conn = dev
-        .open_smartcard()
-        .map_err(|e| format_smartcard_connection_error("management", e))?;
-    let mut session =
-        ManagementSession::new(conn).map_err(|(e, _)| format_session_error("management", e))?;
     session
         .device_reset()
         .map_err(|e| anyhow!("Failed to reset device: {e}"))?;
@@ -717,10 +739,38 @@ pub fn run_mode(
 
 #[cfg(test)]
 mod tests {
-    use super::{current_lock_code, format_write_config_error};
-    use yubikit::management::ManagementError;
+    use super::{current_lock_code, device_reset_supported, format_write_config_error};
+    use yubikit::core::{Transport, Version};
+    use yubikit::management::{Capability, DeviceInfo, FormFactor, ManagementError};
 
     const LOCK_CODE: &str = "01020304050607080102030405060708";
+
+    fn device_info(form_factor: FormFactor, usb_supported: Capability) -> DeviceInfo {
+        let mut info = DeviceInfo::parse(&[0], Version(5, 7, 4)).unwrap();
+        info.form_factor = form_factor;
+        info.supported_capabilities
+            .insert(Transport::Usb, usb_supported);
+        info
+    }
+
+    #[test]
+    fn device_reset_requires_reset_blocked_or_a_bio_key_with_piv() {
+        let fido_and_piv = Capability(Capability::FIDO2.0 | Capability::PIV.0);
+
+        let standard = device_info(FormFactor::UsbCKeychain, fido_and_piv);
+        assert!(!device_reset_supported(&standard, Transport::Usb));
+
+        let mut blocked = standard.clone();
+        blocked.reset_blocked = Capability::PIV;
+        assert!(device_reset_supported(&blocked, Transport::Usb));
+
+        let bio_fido = device_info(FormFactor::UsbCBio, Capability::FIDO2);
+        assert!(!device_reset_supported(&bio_fido, Transport::Usb));
+
+        let bio_multi = device_info(FormFactor::UsbABio, fido_and_piv);
+        assert!(device_reset_supported(&bio_multi, Transport::Usb));
+        assert!(!device_reset_supported(&bio_multi, Transport::Nfc));
+    }
 
     #[test]
     fn config_lock_code_rejects_code_when_unlocked() {

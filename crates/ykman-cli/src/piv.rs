@@ -15,8 +15,9 @@ use yubikit::device::YubiKeyDevice;
 use yubikit::keys::{PrivateKey, PublicKey};
 use yubikit::management::{Capability, DeviceInfo};
 use yubikit::piv::{
-    DEFAULT_MANAGEMENT_KEY, HashAlgorithm, KeyType, ManagementKey, ManagementKeyType, ObjectId,
-    PinPolicy, PivError, PivPin, PivSession, PivSignature, PivSigner, Slot, TouchPolicy,
+    DEFAULT_MANAGEMENT_KEY, HashAlgorithm, KeyType, MOVE_DELETE_KEY_MIN_VERSION, ManagementKey,
+    ManagementKeyType, ObjectId, PinPolicy, PivError, PivPin, PivSession, PivSignature, PivSigner,
+    Slot, TouchPolicy, check_key_policy_support,
 };
 use zeroize::Zeroizing;
 
@@ -529,6 +530,48 @@ pub enum PivObjectAction {
 }
 
 impl PivAction {
+    pub fn check_support(&self, dev: &dyn YubiKeyDevice) -> Result<()> {
+        let version = dev.info().version;
+        match self {
+            Self::Keys(PivKeysAction::Move { .. }) => {
+                crate::context::check_version(dev, MOVE_DELETE_KEY_MIN_VERSION, "Moving PIV keys")
+            }
+            Self::Keys(PivKeysAction::Delete { .. }) => {
+                crate::context::check_version(dev, MOVE_DELETE_KEY_MIN_VERSION, "Deleting PIV keys")
+            }
+            Self::Keys(PivKeysAction::Generate {
+                algorithm,
+                pin_policy,
+                touch_policy,
+                ..
+            }) => {
+                let (key_type, pp, tp) = (
+                    (*algorithm).into(),
+                    (*pin_policy).into(),
+                    (*touch_policy).into(),
+                );
+                check_key_support_fips(dev.info(), key_type, pp)?;
+                if version > Version(0, 0, 1) {
+                    yubikit::piv::check_key_support(version, key_type, pp, tp, true, false)?;
+                }
+                Ok(())
+            }
+            Self::Keys(PivKeysAction::Import {
+                pin_policy,
+                touch_policy,
+                ..
+            }) => {
+                let (pp, tp) = ((*pin_policy).into(), (*touch_policy).into());
+                check_pin_policy_fips(dev.info(), pp)?;
+                if version > Version(0, 0, 1) {
+                    check_key_policy_support(version, pp, tp)?;
+                }
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
     pub fn run(self, dev: &dyn YubiKeyDevice, scp_params: &ScpParams) -> Result<()> {
         match self {
             Self::Info => run_info(dev, scp_params),
@@ -1528,15 +1571,19 @@ fn check_key_support_fips(
     key_type: KeyType,
     pin_policy: PinPolicy,
 ) -> Result<()> {
-    if info.fips_capable.contains(Capability::PIV) {
-        if matches!(key_type, KeyType::Rsa1024 | KeyType::X25519) {
-            return Err(anyhow!(
-                "Key type {key_type} not supported on YubiKey FIPS."
-            ));
-        }
-        if pin_policy == PinPolicy::Never {
-            return Err(anyhow!("PIN policy NEVER not supported on YubiKey FIPS."));
-        }
+    if info.fips_capable.contains(Capability::PIV)
+        && matches!(key_type, KeyType::Rsa1024 | KeyType::X25519)
+    {
+        return Err(anyhow!(
+            "Key type {key_type} not supported on YubiKey FIPS."
+        ));
+    }
+    check_pin_policy_fips(info, pin_policy)
+}
+
+fn check_pin_policy_fips(info: &DeviceInfo, pin_policy: PinPolicy) -> Result<()> {
+    if info.fips_capable.contains(Capability::PIV) && pin_policy == PinPolicy::Never {
+        return Err(anyhow!("PIN policy NEVER not supported on YubiKey FIPS."));
     }
     Ok(())
 }
@@ -1561,6 +1608,7 @@ pub fn run_keys_generate(
     check_key_support_fips(dev.info(), key_type, pp)?;
 
     let mut session = open_session(dev, scp_params)?;
+    session.check_key_support(key_type, pp, tp, true, false)?;
     authenticate_session(&mut session, mgmt_key, pin)?;
 
     let public_key = session
@@ -1612,9 +1660,10 @@ pub fn run_keys_import(
     // Parse the private key (auto-detects algorithm from PKCS#8)
     let private_key = PrivateKey::from_pkcs8(&der)
         .map_err(|_| anyhow!("Could not parse private key from file."))?;
-    check_key_support_fips(dev.info(), KeyType::try_from(&private_key.algorithm())?, pp)?;
-
+    let key_type = KeyType::try_from(&private_key.algorithm())?;
+    check_key_support_fips(dev.info(), key_type, pp)?;
     let mut session = open_session(dev, scp_params)?;
+    session.check_key_support(key_type, pp, tp, false, false)?;
     let pin_verified = authenticate_session(&mut session, mgmt_key, pin)?;
     if !pin_verified {
         ensure_pin(&mut session, pin)?;
