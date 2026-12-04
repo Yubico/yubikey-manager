@@ -1,10 +1,14 @@
 use anyhow::{Result, anyhow};
 use clap::Subcommand;
 use yubikit::device::YubiKeyDevice;
-use yubikit::hsmauth::{CredentialPassword, HsmAuthManagementKey, HsmAuthSession};
+use yubikit::hsmauth::{
+    ASYMMETRIC_MIN_VERSION, CHANGE_CREDENTIAL_PASSWORD_MIN_VERSION, CredentialPassword,
+    HsmAuthManagementKey, HsmAuthSession,
+};
 use yubikit::management::Capability;
 
 use crate::cli_enums::CliFormat;
+use crate::context::check_version;
 use crate::scp::ScpParams;
 use crate::util::{
     confirm, open_smartcard_session, print_table, require_fips_approved, write_file_or_stdout,
@@ -193,6 +197,64 @@ pub enum HsmauthAccessAction {
 }
 
 impl HsmauthAction {
+    /// Validate input that doesn't depend on the YubiKey, so it's reported
+    /// before any firmware requirement.
+    fn check_arguments(&self) -> Result<()> {
+        let Self::Credentials(action) = self else {
+            return Ok(());
+        };
+        let passwords = match action {
+            HsmauthCredAction::Generate {
+                credential_password,
+                ..
+            }
+            | HsmauthCredAction::Symmetric {
+                credential_password,
+                ..
+            }
+            | HsmauthCredAction::Derive {
+                credential_password,
+                ..
+            }
+            | HsmauthCredAction::Import {
+                credential_password,
+                ..
+            } => [credential_password.as_deref(), None],
+            HsmauthCredAction::ChangePassword {
+                credential_password,
+                new_credential_password,
+                ..
+            } => [
+                credential_password.as_deref(),
+                new_credential_password.as_deref(),
+            ],
+            _ => [None, None],
+        };
+        for password in passwords.into_iter().flatten() {
+            CredentialPassword::from_password(password)?;
+        }
+        Ok(())
+    }
+
+    pub fn check_support(&self, dev: &dyn YubiKeyDevice) -> Result<()> {
+        self.check_arguments()?;
+        match self {
+            Self::Credentials(
+                HsmauthCredAction::Generate { .. } | HsmauthCredAction::Import { .. },
+            ) => check_version(
+                dev,
+                ASYMMETRIC_MIN_VERSION,
+                "Asymmetric YubiHSM Auth credentials",
+            ),
+            Self::Credentials(HsmauthCredAction::ChangePassword { .. }) => check_version(
+                dev,
+                CHANGE_CREDENTIAL_PASSWORD_MIN_VERSION,
+                "Changing a YubiHSM Auth credential password",
+            ),
+            _ => Ok(()),
+        }
+    }
+
     pub fn run(self, dev: &dyn YubiKeyDevice, scp_params: &ScpParams) -> Result<()> {
         match self {
             Self::Info => run_info(dev, scp_params),

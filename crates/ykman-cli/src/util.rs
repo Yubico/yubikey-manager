@@ -77,9 +77,12 @@ pub fn prompt(prompt: &str) -> Result<String> {
     eprint!("{prompt}: ");
     io::stderr().flush().ok();
     let mut input = String::new();
-    io::stdin()
+    let count = io::stdin()
         .read_line(&mut input)
         .map_err(|e| anyhow!("Failed to read input: {e}"))?;
+    if count == 0 {
+        return Err(anyhow!("Failed to read input: end of input"));
+    }
     Ok(input.trim().to_string())
 }
 
@@ -238,13 +241,26 @@ impl ByteFormat {
 /// Prompt for a hex/modhex/base32 value, showing its expected format, and
 /// return the decoded bytes. Errors if the input is not valid for the format.
 pub fn prompt_bytes(label: &str, spec: &ByteFormat) -> Result<Vec<u8>> {
+    spec.parse(&read_byte_input(label, spec)?)
+}
+
+/// Retry invalid values, but not terminal read errors.
+pub fn prompt_bytes_retry(label: &str, spec: &ByteFormat) -> Result<Vec<u8>> {
+    loop {
+        match spec.parse(&read_byte_input(label, spec)?) {
+            Ok(bytes) => return Ok(bytes),
+            Err(error) => eprintln!("{error}"),
+        }
+    }
+}
+
+fn read_byte_input(label: &str, spec: &ByteFormat) -> Result<String> {
     let prompt_line = format!("{label} ({})", spec.describe());
-    let input = if spec.masked {
-        prompt_secret_masked(&prompt_line)?
+    if spec.masked {
+        prompt_secret_masked(&prompt_line)
     } else {
-        prompt(&prompt_line)?
-    };
-    spec.parse(&input)
+        prompt(&prompt_line)
+    }
 }
 
 /// Read from a file, or from stdin if path is "-".

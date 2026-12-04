@@ -1803,6 +1803,11 @@ impl<C: SmartCardConnection> OpenPgpSession<C> {
         &self.app_data.discretionary.extended_capabilities
     }
 
+    /// Returns the application data captured when the session was opened.
+    pub fn initial_application_related_data(&self) -> &ApplicationRelatedData {
+        &self.app_data
+    }
+
     /// Returns a reference to the underlying smart card protocol.
     pub fn protocol(&self) -> &SmartCardProtocol<C> {
         &self.protocol
@@ -2067,11 +2072,7 @@ impl<C: SmartCardConnection> OpenPgpSession<C> {
         admin_attempts: u8,
     ) -> Result<(), OpenPgpError> {
         log::debug!("Setting OpenPGP PIN attempts");
-        if self.version.0 == 1 {
-            require_version(self.version, Version(1, 0, 7), "set_pin_attempts")?;
-        } else {
-            require_version(self.version, Version(4, 3, 1), "set_pin_attempts")?;
-        }
+        check_set_pin_attempts_supported(self.version)?;
         self.protocol.send_apdu(
             0,
             INS_SET_PIN_RETRIES,
@@ -2251,7 +2252,7 @@ impl<C: SmartCardConnection> OpenPgpSession<C> {
 
     /// Read the User Interaction Flag (touch policy) for a key slot.
     pub fn get_uif(&mut self, key_ref: KeyRef) -> Result<Uif, OpenPgpError> {
-        if self.version >= Version(4, 2, 0) {
+        if self.version >= UIF_MIN_VERSION {
             let data = self.get_data(key_ref.uif_do())?;
             Uif::parse(&data).ok_or_else(|| OpenPgpError::InvalidData("Invalid UIF value".into()))
         } else {
@@ -2262,12 +2263,16 @@ impl<C: SmartCardConnection> OpenPgpSession<C> {
     /// Set the User Interaction Flag (touch policy) for a key slot.
     pub fn set_uif(&mut self, key_ref: KeyRef, uif: Uif) -> Result<(), OpenPgpError> {
         log::debug!("Setting UIF for {:?}", key_ref);
-        require_version(self.version, Version(4, 2, 0), "set_uif")?;
+        require_version(self.version, UIF_MIN_VERSION, "set_uif")?;
         if key_ref == KeyRef::Att {
-            require_version(self.version, Version(5, 2, 1), "set_uif for ATT key")?;
+            require_version(
+                self.version,
+                UIF_ATT_OR_CACHED_MIN_VERSION,
+                "set_uif for ATT key",
+            )?;
         }
         if uif.is_cached() {
-            require_version(self.version, Version(5, 2, 1), "cached UIF")?;
+            require_version(self.version, UIF_ATT_OR_CACHED_MIN_VERSION, "cached UIF")?;
         }
 
         let current = self.get_uif(key_ref)?;
@@ -2644,6 +2649,22 @@ pub fn safe_reset<C: SmartCardConnection>(connection: C) -> Result<(), SmartCard
     protocol.send_apdu(0, INS_TERMINATE, 0, 0, &[])?;
     protocol.send_apdu(0, INS_ACTIVATE, 0, 0, &[])?;
     Ok(())
+}
+
+/// Minimum firmware version for setting a touch policy.
+pub const UIF_MIN_VERSION: Version = Version(4, 2, 0);
+
+/// Minimum firmware version for cached touch policies and attestation touch policies.
+pub const UIF_ATT_OR_CACHED_MIN_VERSION: Version = Version(5, 2, 1);
+
+/// Check whether the applet version supports setting PIN retry counts.
+pub fn check_set_pin_attempts_supported(version: Version) -> Result<(), OpenPgpError> {
+    let required = if version.0 == 1 {
+        Version(1, 0, 7)
+    } else {
+        Version(4, 3, 1)
+    };
+    require_version(version, required, "set_pin_attempts")
 }
 
 fn require_version(current: Version, required: Version, feature: &str) -> Result<(), OpenPgpError> {
@@ -3098,6 +3119,14 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn pin_retry_support_uses_the_applet_version_family() {
+        assert!(check_set_pin_attempts_supported(Version(1, 0, 6)).is_err());
+        assert!(check_set_pin_attempts_supported(Version(1, 0, 7)).is_ok());
+        assert!(check_set_pin_attempts_supported(Version(4, 3, 0)).is_err());
+        assert!(check_set_pin_attempts_supported(Version(4, 3, 1)).is_ok());
     }
 
     #[test]

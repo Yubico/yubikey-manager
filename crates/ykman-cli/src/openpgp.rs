@@ -4,7 +4,8 @@ use yubikit::device::YubiKeyDevice;
 use yubikit::keys::PrivateKey;
 use yubikit::management::Capability;
 use yubikit::openpgp::{
-    KeyRef, KeyStatus, OpenPgpError, OpenPgpPin, OpenPgpSession, PinPolicy, Uif,
+    KeyRef, KeyStatus, OpenPgpError, OpenPgpPin, OpenPgpSession, PinPolicy,
+    UIF_ATT_OR_CACHED_MIN_VERSION, UIF_MIN_VERSION, Uif, check_set_pin_attempts_supported,
 };
 
 use crate::cli_enums::{CliFormat, CliKeyRef, CliOpenpgpPinPolicy, CliUif};
@@ -593,6 +594,8 @@ pub fn run_set_retries(
     admin_pin: Option<&str>,
     force: bool,
 ) -> Result<()> {
+    let mut session = open_session(dev, scp_params)?;
+    check_set_pin_attempts_supported(session.version())?;
     if !force
         && !confirm(&format!(
             "Set PIN retries to {pin_retries}/{reset_code_retries}/{admin_pin_retries}?"
@@ -600,7 +603,6 @@ pub fn run_set_retries(
     {
         return Err(anyhow!("Aborted by user."));
     }
-    let mut session = open_session(dev, scp_params)?;
     let ap = ensure_admin_pin(admin_pin)?;
     session.verify_admin(&ap).map_err(|e| {
         format_openpgp_credential_error(e, "Admin PIN", "Admin PIN verification failed")
@@ -838,6 +840,24 @@ pub fn run_keys_set_touch(
 ) -> Result<()> {
     let key_ref: KeyRef = key.into();
     let uif: Uif = policy.into();
+    let mut session = open_session(dev, scp_params)?;
+    let version = session.version();
+    let (minimum, feature) = if key_ref == KeyRef::Att {
+        (UIF_ATT_OR_CACHED_MIN_VERSION, "Attestation touch policy")
+    } else if uif.is_cached() {
+        (UIF_ATT_OR_CACHED_MIN_VERSION, "Cached touch policy")
+    } else {
+        (UIF_MIN_VERSION, "Touch policy")
+    };
+    yubikit::core::require_version(version, minimum, feature).map_err(|e| anyhow!("{e}"))?;
+    if session
+        .initial_application_related_data()
+        .discretionary
+        .get_uif(key_ref)
+        .is_some_and(Uif::is_fixed)
+    {
+        return Err(anyhow!("Cannot change UIF when set to FIXED"));
+    }
 
     if uif.is_fixed() && !force {
         eprintln!("WARNING: Setting a FIXED touch policy cannot be undone without a full reset!");
@@ -847,7 +867,6 @@ pub fn run_keys_set_touch(
     }
 
     let ap = ensure_admin_pin(admin_pin)?;
-    let mut session = open_session(dev, scp_params)?;
     session.verify_admin(&ap).map_err(|e| {
         format_openpgp_credential_error(e, "Admin PIN", "Admin PIN verification failed")
     })?;

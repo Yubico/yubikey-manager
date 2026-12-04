@@ -46,9 +46,11 @@ use zeroize::{Zeroize, Zeroizing};
 use crate::__internal::tlv::{
     TlvError, parse_tlv_list, tlv_append, tlv_encode, tlv_get, tlv_unpack,
 };
-use crate::core::Version;
-use crate::core::patch_version;
+use crate::core::{Version, patch_version};
 use crate::smartcard::{Aid, SmartCardConnection, SmartCardError, SmartCardProtocol};
+
+/// Minimum applet version for renaming a credential.
+pub const RENAME_CREDENTIAL_MIN_VERSION: Version = Version(5, 3, 1);
 
 // TLV tags
 const TAG_NAME: u32 = 0x71;
@@ -790,10 +792,10 @@ impl<C: SmartCardConnection> OathSession<C> {
         issuer: Option<&str>,
     ) -> Result<Vec<u8>, OathError> {
         log::debug!("Renaming OATH credential");
-        if self.version < Version(5, 3, 1) {
-            return Err(OathError::NotSupported(
-                "Rename requires YubiKey 5.3.1 or later".into(),
-            ));
+        if self.version < RENAME_CREDENTIAL_MIN_VERSION {
+            return Err(OathError::NotSupported(format!(
+                "Rename requires YubiKey {RENAME_CREDENTIAL_MIN_VERSION} or later"
+            )));
         }
         let (_, _, period) = parse_cred_id(credential_id, OathType::Totp);
         let new_id = format_cred_id(issuer, name, OathType::Totp, period);
