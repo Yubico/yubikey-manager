@@ -1124,15 +1124,10 @@ pub fn run_chalresp(
             "No secret key given. Remove the --force flag, set the KEY argument or set the --generate flag."
         ));
     } else if totp {
-        loop {
-            match util::prompt_bytes(
-                "Enter a secret key",
-                &util::ByteFormat::base32(util::ByteLen::Any).masked(),
-            ) {
-                Ok(k) => break k,
-                Err(e) => eprintln!("{e}"),
-            }
-        }
+        util::prompt_bytes_retry(
+            "Enter a secret key",
+            &util::ByteFormat::base32(util::ByteLen::Any).masked(),
+        )?
     } else {
         util::prompt_bytes(
             "Enter a secret key",
@@ -1310,15 +1305,10 @@ pub fn run_hotp(
     let key_bytes = if let Some(k) = key {
         parse_b32_key(k).map_err(|_| anyhow!("Invalid Base32-encoded key."))?
     } else {
-        loop {
-            match util::prompt_bytes(
-                "Enter a secret key",
-                &util::ByteFormat::base32(util::ByteLen::Any).masked(),
-            ) {
-                Ok(k) => break k,
-                Err(e) => eprintln!("{e}"),
-            }
-        }
+        util::prompt_bytes_retry(
+            "Enter a secret key",
+            &util::ByteFormat::base32(util::ByteLen::Any).masked(),
+        )?
     };
 
     // Parse token identifier

@@ -190,22 +190,22 @@ fn test_hsmauth_change_credential_password_unsupported_firmware() {
         _ => skip!("requires firmware earlier than 5.8.0"),
     }
 
-    ykman_dev()
-        .args([
-            "hsmauth",
-            "credentials",
-            "change-password",
-            "test-cred",
-            "-c",
-            HSMAUTH_CREDENTIAL_PASSWORD,
-            "-n",
-            "P4!sW7#kD2$hL8x%",
-        ])
-        .assert()
-        .failure()
-        .stderr(predicate::str::contains(
-            "Changing a YubiHSM Auth credential password requires version 5.8.0 or later",
-        ));
+    let dir = tempfile::tempdir().unwrap();
+    for scp_file in [None, Some(dir.path().join("missing.pem"))] {
+        let mut command = ykman_dev();
+        if let Some(path) = scp_file {
+            command.arg("--scp").arg(path);
+        }
+        command
+            .args(["hsmauth", "credentials", "change-password", "test-cred"])
+            .timeout(std::time::Duration::from_secs(10))
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains(
+                "Changing a YubiHSM Auth credential password requires YubiKey 5.8.0 or later",
+            ))
+            .stderr(predicate::str::contains("Choose authentication method").not());
+    }
 }
 
 #[test]

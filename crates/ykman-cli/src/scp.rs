@@ -50,6 +50,38 @@ pub struct ScpInputs<'a> {
     pub scp_password: Option<&'a str>,
 }
 
+impl<'a> ScpInputs<'a> {
+    fn scp03_parts(&self) -> Option<Vec<&'a str>> {
+        let parts: Vec<_> = self.scp_cred.first()?.split(':').collect();
+        ((2..=3).contains(&parts.len())
+            && parts
+                .iter()
+                .all(|p| p.len() == 32 && p.bytes().all(|b| b.is_ascii_hexdigit())))
+        .then_some(parts)
+    }
+
+    pub fn check_version(&self, dev: &dyn YubiKeyDevice) -> Result<()> {
+        use crate::context::check_version;
+        use yubikit::core::Version;
+
+        let is_scp03 = self.scp03_parts().is_some();
+        if is_scp03 {
+            if self.scp_ca.is_some() {
+                return Err(anyhow!("--scp-ca cannot be used with SCP03 credentials."));
+            }
+            check_version(dev, Version(5, 3, 0), "SCP03")?;
+        }
+        if (!is_scp03 && !self.scp_cred.is_empty())
+            || self.scp_ca.is_some()
+            || self.scp_sd.is_some()
+            || self.scp_oce.is_some()
+        {
+            check_version(dev, Version(5, 7, 2), "SCP11")?;
+        }
+        Ok(())
+    }
+}
+
 pub fn parse_scp_params(input: ScpInputs<'_>) -> Result<ScpParams> {
     let mut params = ScpParams::default();
 
@@ -65,23 +97,8 @@ pub fn parse_scp_params(input: ScpInputs<'_>) -> Result<ScpParams> {
         params.oce_ref = Some((kid, kvn));
     }
 
-    if let Some(ca_path) = input.scp_ca {
-        let data = read_file_or_stdin(ca_path)?;
-        params.ca_cert = Some(ykman::pki::pem_or_der(&data)?);
-    }
-
-    if input.scp_cred.is_empty() {
-        return Ok(params);
-    }
-
-    let first = &input.scp_cred[0];
-    let parts: Vec<&str> = first.split(':').collect();
-    if (parts.len() == 2 || parts.len() == 3)
-        && parts
-            .iter()
-            .all(|p| p.len() == 32 && p.chars().all(|c| c.is_ascii_hexdigit()))
-    {
-        if params.ca_cert.is_some() {
+    if let Some(parts) = input.scp03_parts() {
+        if input.scp_ca.is_some() {
             return Err(anyhow!("--scp-ca cannot be used with SCP03 credentials."));
         }
         let key_enc = hex::decode(parts[0]).map_err(|_| anyhow!("Invalid SCP03 K-ENC hex."))?;
@@ -93,6 +110,11 @@ pub fn parse_scp_params(input: ScpInputs<'_>) -> Result<ScpParams> {
         };
         params.scp03_keys = Some((key_enc, key_mac, key_dek));
         return Ok(params);
+    }
+
+    if let Some(ca_path) = input.scp_ca {
+        let data = read_file_or_stdin(ca_path)?;
+        params.ca_cert = Some(ykman::pki::pem_or_der(&data)?);
     }
 
     for path in input.scp_cred {
