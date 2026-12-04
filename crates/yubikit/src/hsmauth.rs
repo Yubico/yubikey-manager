@@ -714,7 +714,11 @@ impl<C: SmartCardConnection> HsmAuthSession<C> {
         data: &[u8],
         use_management_key: bool,
     ) -> Result<(), HsmAuthError> {
-        require_version(self.version, Version(5, 8, 0), "change_credential_password")?;
+        require_version(
+            self.version,
+            Version(5, 8, 0),
+            "Changing a YubiHSM Auth credential password",
+        )?;
         let p1 = if use_management_key { 1 } else { 0 };
         self.protocol
             .send_apdu(0, INS_CHANGE_CREDENTIAL_PASSWORD, p1, 0, data)
