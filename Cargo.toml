@@ -30,7 +30,7 @@ p256 = { version = "0.14", features = ["ecdh", "ecdsa"] }
 p384 = { version = "0.14", features = ["ecdh", "ecdsa"] }
 pbkdf2 = { version = "0.12", features = ["hmac"] }
 pkcs8 = { version = "0.10.2", features = ["encryption", "pem"] }
-rsa = "0.9"
+rsa = "0.10"
 sha1 = "0.10"
 sha2 = "0.11"
 # RSA 0.9 and PBKDF2 0.12 still require digest 0.10.
