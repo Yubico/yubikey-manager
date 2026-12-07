@@ -22,8 +22,8 @@ use clap::Subcommand;
 use yubikit::core::{Connection, Transport};
 use yubikit::ctap::{CtapError, CtapSession};
 use yubikit::ctap2::{
-    BioEnrollment, ClientPin, Config, CredentialManagement, Ctap2Error, Ctap2Pin, Ctap2Session,
-    CtapStatus, Info, Permissions, PinProtocol,
+    BioEnrollment, ClientPin, Config, CoseKey, CredentialManagement, Ctap2Error, Ctap2Pin,
+    Ctap2Session, CtapStatus, Info, Permissions, PinProtocol,
 };
 use yubikit::device::{DeviceError, ReinsertStatus, YubiKeyDevice};
 use yubikit::fido::FidoConnection;
@@ -1198,6 +1198,35 @@ fn require_biometrics(info: &Info) -> Result<()> {
     Ok(())
 }
 
+fn format_credential_algorithm(alg: Option<i64>, csv: bool) -> String {
+    if csv {
+        return alg.map(|id| id.to_string()).unwrap_or_default();
+    }
+    let Some(id) = alg else {
+        return "Unknown".into();
+    };
+    let name = match id {
+        -7 => "ES256",
+        -8 => "EdDSA",
+        -9 => "ESP256",
+        -19 => "Ed25519",
+        -35 => "ES384",
+        -36 => "ES512",
+        -37 => "PS256",
+        -38 => "PS384",
+        -39 => "PS512",
+        -47 => "ES256K",
+        -48 => "ML-DSA-44",
+        -49 => "ML-DSA-65",
+        -50 => "ML-DSA-87",
+        -257 => "RS256",
+        -258 => "RS384",
+        -259 => "RS512",
+        _ => "Unknown",
+    };
+    format!("{name} ({id})")
+}
+
 pub fn run_credentials_list(
     dev: &dyn YubiKeyDevice,
     scp_params: &ScpParams,
@@ -1228,7 +1257,7 @@ pub fn run_credentials_list(
         }
 
         // Collect all credentials
-        let mut all_creds: Vec<(String, Vec<u8>, Vec<u8>, String, String)> = Vec::new();
+        let mut all_creds = Vec::new();
         for rp_info in &rps {
             let rp_id = rp_info.rp.id.clone();
             let rp_id_hash = rp_info.rp_id_hash.clone();
@@ -1249,20 +1278,22 @@ pub fn run_credentials_list(
                     user_id,
                     user_name,
                     display_name,
+                    cred.public_key.map_get_int(3).and_then(CoseKey::as_int),
                 ));
             }
         }
 
         if csv {
-            println!("credential_id,rp_id,user_name,user_display_name,user_id");
-            for (rp_id, cred_id, user_id, user_name, display_name) in &all_creds {
+            println!("credential_id,rp_id,user_name,user_display_name,user_id,key_algorithm");
+            for (rp_id, cred_id, user_id, user_name, display_name, alg) in &all_creds {
                 println!(
-                    "{},{},{},{},{}",
+                    "{},{},{},{},{},{}",
                     csv_escape(&hex::encode(cred_id)),
                     csv_escape(rp_id),
                     csv_escape(user_name),
                     csv_escape(display_name),
                     csv_escape(&hex::encode(user_id)),
+                    format_credential_algorithm(*alg, true),
                 );
             }
         } else {
@@ -1270,7 +1301,7 @@ pub fn run_credentials_list(
             let mut ln = 4;
             while all_creds
                 .iter()
-                .map(|(_, id, _, _, _)| {
+                .map(|(_, id, _, _, _, _)| {
                     hex::encode(id)[..ln.min(hex::encode(id).len())].to_string()
                 })
                 .collect::<std::collections::HashSet<_>>()
@@ -1281,10 +1312,16 @@ pub fn run_credentials_list(
             }
 
             // Collect rows for table formatting
-            let headings = ["Credential ID", "RP ID", "Username", "Display name"];
-            let rows: Vec<[String; 4]> = all_creds
+            let headings = [
+                "Credential ID",
+                "RP ID",
+                "Username",
+                "Display name",
+                "Key algorithm",
+            ];
+            let rows: Vec<_> = all_creds
                 .iter()
-                .map(|(rp_id, cred_id, _, user_name, display_name)| {
+                .map(|(rp_id, cred_id, _, user_name, display_name, alg)| {
                     let hex_id = hex::encode(cred_id);
                     let short_id = format!("{}...", &hex_id[..ln.min(hex_id.len())]);
                     [
@@ -1292,6 +1329,7 @@ pub fn run_credentials_list(
                         rp_id.clone(),
                         user_name.clone(),
                         display_name.clone(),
+                        format_credential_algorithm(*alg, false),
                     ]
                 })
                 .collect();
@@ -1791,7 +1829,27 @@ mod tests {
     use anyhow::anyhow;
     use yubikit::device::DeviceError;
 
-    use super::check_fido_fallback;
+    use super::{check_fido_fallback, format_credential_algorithm};
+
+    #[test]
+    fn formats_credential_algorithms_for_table_and_csv() {
+        for (id, expected) in [
+            (-7, "ES256 (-7)"),
+            (-8, "EdDSA (-8)"),
+            (-48, "ML-DSA-44 (-48)"),
+            (-49, "ML-DSA-65 (-49)"),
+            (-50, "ML-DSA-87 (-50)"),
+            (-1234, "Unknown (-1234)"),
+        ] {
+            assert_eq!(format_credential_algorithm(Some(id), false), expected);
+            assert_eq!(format_credential_algorithm(Some(id), true), id.to_string());
+        }
+        assert_eq!(
+            format_credential_algorithm(None, false),
+            "Unknown"
+        );
+        assert_eq!(format_credential_algorithm(None, true), "");
+    }
 
     #[test]
     fn failed_hid_with_no_ccid_reports_connection_failure() {
