@@ -4,6 +4,14 @@ on: [push, pull_request]
 
 permissions: read-all
 
+env:
+  SDK_PYTHON_VERSIONS: |-
+    3.11
+    3.12
+    3.13
+    3.14
+    3.15
+
 jobs:
   wheels:
     runs-on: ${{ matrix.os }}
@@ -27,17 +35,6 @@ jobs:
             target: x64
           - os: windows-11-arm
             target: aarch64
-          # yubikit needs explicit Python versions on non-Linux platforms
-          - package: yubikit
-            os: macos-latest
-            python-versions: "3.11\n3.12\n3.13\n3.14"
-          - package: yubikit
-            os: windows-latest
-            python-versions: "3.11\n3.12\n3.13\n3.14"
-          - package: yubikit
-            os: windows-11-arm
-            python-versions: "3.11\n3.12\n3.13\n3.14"
-            interpreter: 3.11 3.12 3.13 3.14
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,10 +43,31 @@ jobs:
         uses: ./.github/actions/build-versions
 
       - name: Set up Python
-        if: matrix.python-versions || matrix.container
+        if: matrix.package == 'yubikit' || matrix.container
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: ${{ matrix.python-versions || '3.11' }}
+          python-version: ${{ matrix.container && '3.11' || env.SDK_PYTHON_VERSIONS }}
+
+      - name: Select SDK interpreters
+        if: matrix.package == 'yubikit'
+        id: sdk-interpreters
+        shell: bash
+        env:
+          MANYLINUX_IMAGE: ${{ matrix.container }}
+          RUNNER_PLATFORM: ${{ runner.os }}
+        run: |
+          interpreters=()
+          while IFS= read -r version; do
+            if [[ -n "$MANYLINUX_IMAGE" ]]; then
+              tag="cp${version/./}"
+              interpreters+=("/opt/python/$tag-$tag/bin/python")
+            elif [[ "$RUNNER_PLATFORM" == macOS ]]; then
+              interpreters+=("python$version")
+            else
+              interpreters+=("$version")
+            fi
+          done <<< "$SDK_PYTHON_VERSIONS"
+          echo "args=--interpreter ${interpreters[*]}" >> "$GITHUB_OUTPUT"
 
       - name: Install dependencies
         if: startsWith(matrix.os, 'ubuntu')
@@ -73,7 +91,7 @@ jobs:
           maturin-version: v${{ env.MATURIN_VERSION }}
           rust-toolchain: ${{ env.RUSTUP_TOOLCHAIN }}
           target: ${{ matrix.target }}
-          args: --locked --release --out ${{ matrix.container && 'unrepaired' || 'dist' }} ${{ matrix.container && '--auditwheel skip' || '' }} ${{ matrix.interpreter && format('--interpreter {0}', matrix.interpreter) || '--find-interpreter' }}
+          args: --locked --release --out ${{ matrix.container && 'unrepaired' || 'dist' }} ${{ matrix.container && '--auditwheel skip' || '' }} ${{ steps.sdk-interpreters.outputs.args || '--find-interpreter' }}
           manylinux: manylinux_2_28
           container: ${{ matrix.container }}
           before-script-linux: >-
@@ -94,6 +112,29 @@ jobs:
               auditwheel repair --plat "manylinux_2_28_${{ matrix.target }}" \
                 --exclude libpcsclite.so.1 --wheel-dir dist unrepaired/*.whl
             '
+
+      - name: Check SDK wheel set
+        if: matrix.package == 'yubikit'
+        env:
+          WHEEL_DIR: packages/yubikit/dist
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os
+          from collections import Counter
+          from pathlib import Path
+
+          tags = ["cp" + version.replace(".", "") for version in
+                  os.environ["SDK_PYTHON_VERSIONS"].split()]
+          expected = Counter((tag, tag) for tag in tags)
+          wheels = sorted(Path(os.environ["WHEEL_DIR"]).glob("*.whl"))
+          actual = Counter(tuple(wheel.stem.rsplit("-", 3)[1:3]) for wheel in wheels)
+          if actual != expected:
+              raise SystemExit(
+                  f"Expected SDK wheel tags {dict(expected)}, got {dict(actual)}.\n"
+                  f"Wheels: {[wheel.name for wheel in wheels]}"
+              )
+          PY
 
       - name: Check Linux wheel PC/SC dependencies and enumeration
         if: matrix.container
