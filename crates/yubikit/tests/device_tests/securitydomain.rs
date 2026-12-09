@@ -89,11 +89,7 @@ fn extract_ski(cert_der: &[u8]) -> Vec<u8> {
     let cert = Certificate::from_der(cert_der).expect("parse certificate");
     // SubjectKeyIdentifier OID: 2.5.29.14
     let ski_oid = x509_cert::der::asn1::ObjectIdentifier::new_unwrap("2.5.29.14");
-    let exts = cert
-        .tbs_certificate
-        .extensions
-        .as_ref()
-        .expect("extensions");
+    let exts = cert.tbs_certificate().extensions().expect("extensions");
     for ext in exts.iter() {
         if ext.extn_id == ski_oid {
             // The value is an OCTET STRING wrapping another OCTET STRING
@@ -114,7 +110,7 @@ fn extract_serial(cert_der: &[u8]) -> Vec<u8> {
     use x509_cert::Certificate;
     use x509_cert::der::Decode;
     let cert = Certificate::from_der(cert_der).expect("parse certificate");
-    cert.tbs_certificate.serial_number.as_bytes().to_vec()
+    cert.tbs_certificate().serial_number().as_bytes().to_vec()
 }
 
 /// Ensure the default SCP03 key (KID=0x01, KVN=0xFF) is present, resetting if needed.

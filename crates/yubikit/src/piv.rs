@@ -43,7 +43,7 @@ use std::io::{Read, Write};
 use aes::Aes128;
 use aes::Aes192;
 use aes::Aes256;
-use cipher::{BlockDecrypt, BlockEncrypt, KeyInit};
+use cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
 use des::TdesEde3;
 use flate2::Compression;
 use flate2::read::GzDecoder;
@@ -1272,7 +1272,8 @@ fn mgmt_key_block_op(
         ManagementKeyType::Tdes => {
             let cipher = TdesEde3::new_from_slice(key)
                 .map_err(|_| PivError::InvalidData("Invalid TDES key".into()))?;
-            let mut block = cipher::Block::<TdesEde3>::clone_from_slice(data);
+            let mut block = cipher::Block::<TdesEde3>::try_from(data)
+                .map_err(|_| PivError::InvalidData("Invalid TDES block length".into()))?;
             if encrypt {
                 cipher.encrypt_block(&mut block)
             } else {
@@ -1283,7 +1284,8 @@ fn mgmt_key_block_op(
         ManagementKeyType::Aes128 => {
             let cipher = Aes128::new_from_slice(key)
                 .map_err(|_| PivError::InvalidData("Invalid AES-128 key".into()))?;
-            let mut block = aes::Block::clone_from_slice(data);
+            let mut block = aes::Block::try_from(data)
+                .map_err(|_| PivError::InvalidData("Invalid AES block length".into()))?;
             if encrypt {
                 cipher.encrypt_block(&mut block)
             } else {
@@ -1294,7 +1296,8 @@ fn mgmt_key_block_op(
         ManagementKeyType::Aes192 => {
             let cipher = Aes192::new_from_slice(key)
                 .map_err(|_| PivError::InvalidData("Invalid AES-192 key".into()))?;
-            let mut block = aes::Block::clone_from_slice(data);
+            let mut block = aes::Block::try_from(data)
+                .map_err(|_| PivError::InvalidData("Invalid AES block length".into()))?;
             if encrypt {
                 cipher.encrypt_block(&mut block)
             } else {
@@ -1305,7 +1308,8 @@ fn mgmt_key_block_op(
         ManagementKeyType::Aes256 => {
             let cipher = Aes256::new_from_slice(key)
                 .map_err(|_| PivError::InvalidData("Invalid AES-256 key".into()))?;
-            let mut block = aes::Block::clone_from_slice(data);
+            let mut block = aes::Block::try_from(data)
+                .map_err(|_| PivError::InvalidData("Invalid AES block length".into()))?;
             if encrypt {
                 cipher.encrypt_block(&mut block)
             } else {

@@ -870,8 +870,8 @@ mod tests {
             x509_cert::Certificate::from_pem(include_str!("../tests/fixtures/ec_p256_cert.pem"))
                 .unwrap();
         let expected = cert
-            .tbs_certificate
-            .subject_public_key_info
+            .tbs_certificate()
+            .subject_public_key_info()
             .subject_public_key
             .as_bytes()
             .unwrap();

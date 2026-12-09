@@ -80,13 +80,34 @@ pub fn get_device(serial: Option<u32>) -> Result<Box<dyn YubiKeyDevice>> {
             for dev in &devices {
                 msg.push_str(&format!("\n- {}", list::describe_device(dev.as_ref())));
             }
-            msg.push_str("\nUse --device SERIAL to specify which one to use.");
+            msg.push('\n');
+            msg.push_str(device_selection_hint(
+                devices.iter().map(|dev| dev.info().serial),
+            ));
             Err(anyhow!(msg))
         }
         (Some(s), _) => devices
             .into_iter()
             .find(|d| d.info().serial == Some(s))
             .ok_or_else(|| anyhow!("YubiKey with serial {s} not found.")),
+    }
+}
+
+fn device_selection_hint(serials: impl Iterator<Item = Option<u32>>) -> &'static str {
+    let mut has_serial = false;
+    let mut has_no_serial = false;
+    for serial in serials {
+        has_serial |= serial.is_some();
+        has_no_serial |= serial.is_none();
+    }
+
+    match (has_serial, has_no_serial) {
+        (true, false) => "Use --device SERIAL to specify which one to use.",
+        (true, true) => {
+            "Use --device SERIAL to select a YubiKey with a serial number. \
+             To use a YubiKey without a serial number, disconnect the other YubiKeys and retry."
+        }
+        (false, _) => "Disconnect all but the YubiKey you want to use, then retry.",
     }
 }
 
@@ -173,5 +194,31 @@ fn apply_version_override(dev: &dyn YubiKeyDevice) {
     let info = dev.info();
     if info.version_qualifier.release_type != ReleaseType::Final {
         set_override_version(info.version_qualifier.version);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selection_hint_for_keys_with_serials() {
+        let hint = device_selection_hint([Some(123), Some(456)].into_iter());
+        assert!(hint.contains("--device SERIAL"));
+        assert!(!hint.contains("disconnect"));
+    }
+
+    #[test]
+    fn selection_hint_for_mixed_serial_availability() {
+        let hint = device_selection_hint([None, Some(123)].into_iter());
+        assert!(hint.contains("--device SERIAL"));
+        assert!(hint.contains("disconnect the other YubiKeys"));
+    }
+
+    #[test]
+    fn selection_hint_for_keys_without_serials() {
+        let hint = device_selection_hint([None, None].into_iter());
+        assert!(!hint.contains("--device"));
+        assert!(hint.contains("Disconnect all but the YubiKey you want to use"));
     }
 }

@@ -270,10 +270,10 @@ fn att_slot_is_test_owned() -> bool {
     let Ok(cert) = Certificate::from_der(&cert.stdout) else {
         return false;
     };
-    let tbs = &cert.tbs_certificate;
-    tbs.subject.to_string() == TEST_ATT_SUBJECT
+    let tbs = cert.tbs_certificate();
+    tbs.subject().to_string() == TEST_ATT_SUBJECT
         && tbs
-            .subject_public_key_info
+            .subject_public_key_info()
             .to_der()
             .is_ok_and(|spki| spki == key.stdout)
 }

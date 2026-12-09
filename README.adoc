@@ -42,10 +42,10 @@ Install the native Rust CLI, selecting the beta explicitly:
 
 [source,sh]
 ----
-cargo install ykman-cli --version 6.0.0-beta.0 --locked
+cargo install ykman-cli --version 6.0.0-beta.1 --locked
 ----
 
-Building requires Rust 1.88 or later and the
+Building requires Rust 1.89 or later and the
 link:doc/Development.adoc[platform build prerequisites].
 The installed executable is named `ykman`. Ensure Cargo's binary directory
 (`$HOME/.cargo/bin` by default, or `%USERPROFILE%\.cargo\bin` on Windows) is on

@@ -19,10 +19,10 @@ stable release.
 Install the native CLI through Cargo:
 
 ```sh
-cargo install ykman-cli --version 6.0.0-beta.0 --locked
+cargo install ykman-cli --version 6.0.0-beta.1 --locked
 ```
 
-Building requires Rust 1.88 or later and the platform prerequisites listed in
+Building requires Rust 1.89 or later and the platform prerequisites listed in
 the [`ykman-cli` crate documentation](https://crates.io/crates/ykman-cli).
 The directly installed CLI does not require Python.
 

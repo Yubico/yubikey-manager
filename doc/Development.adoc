@@ -33,7 +33,7 @@ This repository is a mixed Rust/Python workspace:
 
 === Install dependencies
 
-This project requires Rust 1.88 or later and uses https://rustup.rs/[rustup]
+This project requires Rust 1.89 or later and uses https://rustup.rs/[rustup]
 for the Rust toolchain. The
 Python parts use https://docs.astral.sh/uv/[uv], which can be skipped when
 only developing the Rust parts. Note that changes in the `yubikit` crate often
@@ -195,7 +195,7 @@ CI-only Rust, Zig, cargo-zigbuild, uv and Maturin versions are maintained in
 through that local action; developer toolchains are unaffected.
 
 Rust setup uses `actions-rust-lang/setup-rust-toolchain`, pinned to a reviewed
-release commit SHA. Rust checks use current stable, except for the fixed 1.88.0
+release commit SHA. Rust checks use current stable, except for the fixed 1.89.0
 MSRV job. The source-package job installs both stable and the pinned compiler;
 pre-commit runs with stable while packaging retains the pinned compiler. Rust
 caching is enabled for host builds: push runs can save
@@ -237,8 +237,14 @@ Windows signing uses a digest-pinned Scribe container. When updating it, review
 the image release and resolve its registry digest, then update the workflow-level
 `SCRIBE_IMAGE` environment variable in `.github/workflows/windows.yml`.
 
-Signing accepts unprefixed `X.Y.Z-alpha.N`, `X.Y.Z-beta.N` and `X.Y.Z-rc.N`
-tags. Stable releases reuse the signed RC artifacts without rebuilding.
+Windows signing runs only for unprefixed release candidate tags:
+`X.Y.Z-alpha.N-rc.M`, `X.Y.Z-beta.N-rc.M`, or `X.Y.Z-rc.M` for a stable
+release candidate. For example, push `6.0.0-beta.1-rc.0` to sign a candidate
+for `6.0.0-beta.1`. If another candidate is needed, increment `M`.
+Once the latest candidate passes testing, tag that same commit with the final
+release tag (for example, `6.0.0-beta.1`) and publish the verified Windows
+artifacts from the candidate run unchanged. Final alpha, beta, and stable
+tags skip Windows signing.
 
 Windows numeric file and product versions use `CargoMajor.CargoMinor.Build.0`.
 Major and minor are derived automatically from each crate's Cargo version;
@@ -400,10 +406,10 @@ release.
 . Confirm publishing access and intended ownership for all four crates.io
   projects and both PyPI projects, and configure publishing credentials or
   trusted publishing.
-. Prepare release notes and tag the exact source commit used for the verified
-  artifacts. For every stable release, record the CLI and shared-service Windows
-  file versions in its `NEWS` entry, including when promoting an existing RC
-  without rebuilding.
+. Prepare release notes and tag a release candidate to build signed Windows
+  artifacts. Once verified, tag the same source commit for release and reuse
+  the candidate's signed artifacts. For every stable release, record the CLI
+  and shared-service Windows file versions in its `NEWS` entry.
 . Publish Rust crates in dependency order: `yubikit`, then `ykman`, then
   `ykman-cli` and `ykman-svc`. Keep the `yubikit-pyo3` crate unpublished on
   crates.io; its native extension is distributed inside the Python `yubikit`

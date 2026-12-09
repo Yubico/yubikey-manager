@@ -6,7 +6,7 @@ use std::path::Path;
 use flate2::Compression;
 use flate2::write::DeflateEncoder;
 
-const WINDOWS_BUILD: u16 = 0;
+const WINDOWS_BUILD: u16 = 1;
 
 fn main() {
     embed_licenses();

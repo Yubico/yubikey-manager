@@ -173,7 +173,7 @@ fn read_storage_info(dev: &dyn YubiKeyDevice) -> Result<Option<StorageInfo>> {
     }
     let connection = match dev.open_smartcard() {
         Ok(connection) => connection,
-        Err(error @ DeviceError::UnsupportedFeature("pcsc")) => {
+        Err(error @ (DeviceError::UnsupportedFeature("pcsc") | DeviceError::CcidUnavailable)) => {
             log::debug!("Storage information unavailable: {error}");
             return Ok(None);
         }
@@ -1059,12 +1059,17 @@ mod tests {
     }
 
     #[test]
-    fn info_surfaces_storage_failures() {
+    fn info_skips_storage_when_the_reader_is_unavailable() {
         let device = StorageDevice {
             fail_open: true,
             ..Default::default()
         };
-        assert!(format!("{:#}", run(&device).unwrap_err()).contains("reader is unavailable"));
+        assert!(read_storage_info(&device).unwrap().is_none());
+        run(&device).unwrap();
+    }
+
+    #[test]
+    fn info_surfaces_storage_failures() {
         for sw in [0x6982, 0x6f00] {
             let device = StorageDevice {
                 sw,

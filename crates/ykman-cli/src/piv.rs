@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use clap::{Args, Subcommand};
 use x509_cert::Certificate;
-use x509_cert::builder::{Builder, CertificateBuilder, Profile, RequestBuilder};
+use x509_cert::builder::{Builder, CertificateBuilder, RequestBuilder, profile::BuilderProfile};
 use x509_cert::der::{Decode, Encode, EncodePem, pem::LineEnding};
 use x509_cert::name::Name;
 use x509_cert::serial_number::SerialNumber;
@@ -1963,8 +1963,8 @@ pub fn run_keys_export(
         let cert = Certificate::from_der(&cert_der)
             .map_err(|e| anyhow!("Failed to parse certificate: {e}"))?;
         let spki = cert
-            .tbs_certificate
-            .subject_public_key_info
+            .tbs_certificate()
+            .subject_public_key_info()
             .to_der()
             .map_err(|e| anyhow!("Failed to encode SPKI: {e}"))?;
         (spki, true)
@@ -2080,8 +2080,8 @@ pub fn run_certificates_import(
         let cert =
             Certificate::from_der(&der).map_err(|e| anyhow!("Failed to parse certificate: {e}"))?;
         let spki_der = cert
-            .tbs_certificate
-            .subject_public_key_info
+            .tbs_certificate()
+            .subject_public_key_info()
             .to_der()
             .map_err(|e| anyhow!("Failed to encode SPKI: {e}"))?;
         check_key_match(&mut session, slot, &spki_der, pin)?;
@@ -2294,12 +2294,11 @@ pub fn run_certificates_generate(
 
     let cert_der = {
         let signer = PivSigner::new(&mut session, slot, key_type, hash_alg, &spki_der);
-        let builder =
-            CertificateBuilder::new(Profile::Root, serial, validity, subject_name, spki, &signer)
-                .map_err(|e| anyhow!("Failed to create certificate builder: {e}"))?;
+        let builder = CertificateBuilder::new(SelfSignedRoot(subject_name), serial, validity, spki)
+            .map_err(|e| anyhow!("Failed to create certificate builder: {e}"))?;
 
         let cert = builder
-            .build::<PivSignature>()
+            .build::<_, PivSignature>(&signer)
             .map_err(|e| anyhow!("Failed to build certificate: {e}"))?;
 
         cert.to_der()
@@ -2316,6 +2315,44 @@ pub fn run_certificates_generate(
         generate_chuid(&mut session)?;
     }
     Ok(())
+}
+
+struct SelfSignedRoot(Name);
+
+impl BuilderProfile for SelfSignedRoot {
+    fn get_issuer(&self, subject: &Name) -> Name {
+        subject.clone()
+    }
+
+    fn get_subject(&self) -> Name {
+        self.0.clone()
+    }
+
+    fn build_extensions(
+        &self,
+        spki: x509_cert::spki::SubjectPublicKeyInfoRef<'_>,
+        _: x509_cert::spki::SubjectPublicKeyInfoRef<'_>,
+        tbs: &x509_cert::TbsCertificate,
+    ) -> x509_cert::builder::Result<Vec<x509_cert::ext::Extension>> {
+        use x509_cert::ext::ToExtension;
+        use x509_cert::ext::pkix::{BasicConstraints, KeyUsage, KeyUsages, SubjectKeyIdentifier};
+
+        let subject = tbs.subject();
+        let mut extensions =
+            vec![SubjectKeyIdentifier::try_from(spki)?.to_extension(subject, &[])?];
+        extensions.push(
+            BasicConstraints {
+                ca: true,
+                path_len_constraint: None,
+            }
+            .to_extension(subject, &extensions)?,
+        );
+        extensions.push(
+            KeyUsage(KeyUsages::KeyCertSign | KeyUsages::CRLSign)
+                .to_extension(subject, &extensions)?,
+        );
+        Ok(extensions)
+    }
 }
 
 pub fn run_certificates_request(
@@ -2349,11 +2386,11 @@ pub fn run_certificates_request(
     let subject_name = Name::from_str(subject).map_err(|e| anyhow!("Invalid subject DN: {e}"))?;
 
     let signer = PivSigner::new(&mut session, slot, key_type, hash_alg, &spki_der);
-    let builder = RequestBuilder::new(subject_name, &signer)
+    let builder = RequestBuilder::new(subject_name)
         .map_err(|e| anyhow!("Failed to create CSR builder: {e}"))?;
 
     let csr = builder
-        .build::<PivSignature>()
+        .build::<_, PivSignature>(&signer)
         .map_err(|e| anyhow!("Failed to build CSR: {e}"))?;
 
     let pem = csr
@@ -2465,7 +2502,6 @@ fn verify_signature(
 ) -> Result<bool> {
     use elliptic_curve::pkcs8::DecodePublicKey;
     use p256::ecdsa::signature::hazmat::PrehashVerifier;
-    use rsa::pkcs8::DecodePublicKey as _;
     use sha2::{Digest, Sha256};
 
     if !matches!(
@@ -2495,13 +2531,10 @@ fn verify_signature(
                 .is_ok()
         }
         KeyType::Rsa1024 | KeyType::Rsa2048 => {
-            let key = rsa::RsaPublicKey::from_public_key_der(spki_der)?;
-            key.verify(
-                rsa::Pkcs1v15Sign::new::<sha2_legacy::Sha256>(),
-                &Sha256::digest(message),
-                signature,
-            )
-            .is_ok()
+            let key = rsa::pkcs1v15::VerifyingKey::<Sha256>::from_public_key_der(spki_der)?;
+            let signature = rsa::pkcs1v15::Signature::try_from(signature)?;
+            key.verify_prehash(&Sha256::digest(message), &signature)
+                .is_ok()
         }
         _ => unreachable!(),
     };
@@ -2817,11 +2850,17 @@ mod tests {
             Some(match &public {
                 PublicKey::Rsa(key) => {
                     // Recover the PKCS#1 block independently from the known signature.
-                    let n = rsa::BigUint::from_bytes_be(&key.n);
-                    let e = rsa::BigUint::from_bytes_be(&key.e);
-                    let encoded = rsa::BigUint::from_bytes_be(signature)
-                        .modpow(&e, &n)
-                        .to_bytes_be();
+                    let public = rsa::PublicKey::new(
+                        rsa::BoxedUint::from_be_slice_vartime(&key.n),
+                        rsa::BoxedUint::from_be_slice_vartime(&key.e),
+                    )
+                    .unwrap();
+                    let encoded = rsa::hazmat::rsa_encrypt(
+                        &public,
+                        &rsa::BoxedUint::from_be_slice_vartime(signature),
+                    )
+                    .unwrap()
+                    .to_be_bytes_trimmed_vartime();
                     let mut block = vec![0; key.n.len()];
                     let offset = block.len() - encoded.len();
                     block[offset..].copy_from_slice(&encoded);
@@ -2979,7 +3018,7 @@ mod tests {
         use rsa::pkcs1::DecodeRsaPrivateKey;
         use rsa::pkcs8::{DecodePrivateKey, EncodePublicKey};
         use rsa::traits::PublicKeyParts;
-        use sha2::{Digest, Sha256};
+        use sha2::Sha256;
 
         for (key_type, pem) in [
             (
@@ -2991,17 +3030,15 @@ mod tests {
                 include_str!("../../../tests/files/rsa_2048_key.pem"),
             ),
         ] {
-            let key = rsa::RsaPrivateKey::from_pkcs1_pem(pem)
-                .or_else(|_| rsa::RsaPrivateKey::from_pkcs8_pem(pem))
+            use rsa::signature::{SignatureEncoding, Signer};
+            let key = rsa::PrivateKey::from_pkcs1_pem(pem)
+                .or_else(|_| rsa::PrivateKey::from_pkcs8_pem(pem))
                 .unwrap();
             let public = key.to_public_key();
-            let other = rsa::RsaPublicKey::new(public.n().clone(), 65539u32.into()).unwrap();
-            let signature = key
-                .sign(
-                    rsa::Pkcs1v15Sign::new::<sha2_legacy::Sha256>(),
-                    &Sha256::digest(b"ykman-verify-key-match"),
-                )
-                .unwrap();
+            let other = rsa::PublicKey::new(public.n().as_ref().clone(), 65539u32.into()).unwrap();
+            let signature = rsa::pkcs1v15::SigningKey::<Sha256>::new(key)
+                .sign(b"ykman-verify-key-match")
+                .to_vec();
             assert_challenge_verification(
                 key_type,
                 public.to_public_key_der().unwrap().as_bytes(),

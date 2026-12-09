@@ -411,10 +411,13 @@ pub fn unpad_rsa(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsa::rand_core::OsRng;
-    use rsa::traits::{PrivateKeyParts, PublicKeyParts};
-    use rsa::{BigUint, Oaep, Pkcs1v15Encrypt, Pkcs1v15Sign, Pss, RsaPrivateKey, RsaPublicKey};
-    use sha2_legacy::{Sha256, Sha384, Sha512};
+    use getrandom::SysRng as OsRng;
+    use rsa::traits::PublicKeyParts;
+    use rsa::{
+        BoxedUint, Oaep, Pkcs1v15Encrypt, Pkcs1v15Sign, PrivateKey as RsaPrivateKey, Pss,
+        PublicKey as RsaPublicKey,
+    };
+    use sha2::{Sha256, Sha384, Sha512};
     use std::sync::OnceLock;
 
     const HASHES: [HashAlgorithm; 3] = [
@@ -437,9 +440,10 @@ mod tests {
     // A real test key's raw private operation, deliberately without unpadding.
     fn raw_private(input: &[u8]) -> Vec<u8> {
         let key = private_key();
-        let number = BigUint::from_bytes_be(input);
-        assert!(&number < key.n());
-        let result = number.modpow(key.d(), key.n()).to_bytes_be();
+        let number = BoxedUint::from_be_slice(input, key.n_bits_precision()).unwrap();
+        let result = rsa::hazmat::rsa_decrypt(Some(&mut OsRng), key, &number)
+            .unwrap()
+            .to_be_bytes_trimmed_vartime();
         let mut block = vec![0; key.size()];
         let start = block.len() - result.len();
         block[start..].copy_from_slice(&result);
@@ -486,13 +490,13 @@ mod tests {
                         }
                         SignaturePadding::Pss => match hash {
                             HashAlgorithm::Sha256 => {
-                                public.verify(Pss::new_with_salt::<Sha256>(32), &hashed, &signature)
+                                public.verify(Pss::<Sha256>::new_with_salt(32), &hashed, &signature)
                             }
                             HashAlgorithm::Sha384 => {
-                                public.verify(Pss::new_with_salt::<Sha384>(48), &hashed, &signature)
+                                public.verify(Pss::<Sha384>::new_with_salt(48), &hashed, &signature)
                             }
                             HashAlgorithm::Sha512 => {
-                                public.verify(Pss::new_with_salt::<Sha512>(64), &hashed, &signature)
+                                public.verify(Pss::<Sha512>::new_with_salt(64), &hashed, &signature)
                             }
                         }
                         .unwrap(),
@@ -656,9 +660,9 @@ mod tests {
 
     fn encrypt_oaep(public: &RsaPublicKey, message: &[u8], hash: HashAlgorithm) -> Vec<u8> {
         match hash {
-            HashAlgorithm::Sha256 => public.encrypt(&mut OsRng, Oaep::new::<Sha256>(), message),
-            HashAlgorithm::Sha384 => public.encrypt(&mut OsRng, Oaep::new::<Sha384>(), message),
-            HashAlgorithm::Sha512 => public.encrypt(&mut OsRng, Oaep::new::<Sha512>(), message),
+            HashAlgorithm::Sha256 => public.encrypt(&mut OsRng, Oaep::<Sha256>::new(), message),
+            HashAlgorithm::Sha384 => public.encrypt(&mut OsRng, Oaep::<Sha384>::new(), message),
+            HashAlgorithm::Sha512 => public.encrypt(&mut OsRng, Oaep::<Sha512>::new(), message),
         }
         .unwrap()
     }
@@ -876,7 +880,7 @@ mod tests {
                 pss_sign_pad(2048, Hash::Sha256, &hashed, salt_len, Hash::Sha256).unwrap();
             let signature = raw_private(&encoded);
             public
-                .verify(Pss::new_with_salt::<Sha256>(expected), &hashed, &signature)
+                .verify(Pss::<Sha256>::new_with_salt(expected), &hashed, &signature)
                 .unwrap();
         }
         assert!(
@@ -895,7 +899,7 @@ mod tests {
     #[test]
     fn oaep_mgf_hash_and_label_unpad() {
         let public = RsaPublicKey::from(private_key());
-        let padding = Oaep::new_with_mgf_hash_and_label::<Sha256, sha1::Sha1, _>("label");
+        let padding = Oaep::<Sha256, sha1::Sha1>::new_with_mgf_hash_and_label(b"label".as_slice());
         let ciphertext = public.encrypt(&mut OsRng, padding, b"secret").unwrap();
         let block = raw_private(&ciphertext);
         assert_eq!(

@@ -153,7 +153,7 @@ pub fn is_pkcs12(data: &[u8]) -> bool {
 /// Decrypt a DER-encoded PKCS#8 `EncryptedPrivateKeyInfo`, returning the
 /// DER-encoded PKCS#8 `PrivateKeyInfo`.
 pub fn decrypt_private_key(encrypted_der: &[u8], password: &str) -> Result<Vec<u8>, PkiError> {
-    let enc_key = pkcs8::EncryptedPrivateKeyInfo::try_from(encrypted_der)
+    let enc_key = pkcs8::EncryptedPrivateKeyInfoRef::try_from(encrypted_der)
         .map_err(|e| PkiError::InvalidEncryptedKey(e.to_string()))?;
     let key = enc_key
         .decrypt(password)
@@ -257,21 +257,22 @@ fn parse_pem(text: &str, password: Option<&str>, want_key: bool) -> Result<KeyFi
 
 fn parse_pkcs12(data: &[u8], password: Option<&str>) -> Result<KeyFile, PkiError> {
     use p12_keystore::error::Error;
-    use p12_keystore::{KeyStore, KeyStoreEntry};
+    use p12_keystore::{KeyStore, KeyStoreEntry, Pkcs12ImportPolicy};
 
-    let ks = KeyStore::from_pkcs12(data, password.unwrap_or("")).map_err(|e| match e {
-        Error::MacError(_) if password.is_none() => {
-            PkiError::PasswordRequired(PasswordProtection::Pkcs12)
-        }
-        Error::MacError(_) => PkiError::WrongPassword,
-        e => PkiError::Pkcs12(e.to_string()),
-    })?;
+    let ks = KeyStore::from_pkcs12(data, password.unwrap_or(""), Pkcs12ImportPolicy::Strict)
+        .map_err(|e| match e {
+            Error::MacError(_) if password.is_none() => {
+                PkiError::PasswordRequired(PasswordProtection::Pkcs12)
+            }
+            Error::MacError(_) => PkiError::WrongPassword,
+            e => PkiError::Pkcs12(e.to_string()),
+        })?;
 
     let mut file = KeyFile::default();
     if let Some((_, chain)) = ks.private_key_chain() {
-        file.private_key = Some(chain.key().to_vec());
+        file.private_key = Some(chain.key().as_der().to_vec());
         file.certificates
-            .extend(chain.chain().iter().map(|c| c.as_der().to_vec()));
+            .extend(chain.certs().iter().map(|c| c.as_der().to_vec()));
     }
     for (_, entry) in ks.entries() {
         if let KeyStoreEntry::Certificate(cert) = entry {
@@ -307,19 +308,19 @@ pub struct CertificateInfo {
 pub fn certificate_info(cert_der: &[u8]) -> Result<CertificateInfo, PkiError> {
     let cert =
         Certificate::from_der(cert_der).map_err(|e| PkiError::InvalidCertificate(e.to_string()))?;
-    let tbs = &cert.tbs_certificate;
+    let tbs = cert.tbs_certificate();
     let public_key = tbs
-        .subject_public_key_info
+        .subject_public_key_info()
         .to_der()
         .ok()
         .and_then(|spki| PublicKey::from_spki(&spki).ok());
     Ok(CertificateInfo {
-        subject: tbs.subject.to_string(),
-        issuer: tbs.issuer.to_string(),
-        serial: tbs.serial_number.as_bytes().to_vec(),
+        subject: tbs.subject().to_string(),
+        issuer: tbs.issuer().to_string(),
+        serial: tbs.serial_number().as_bytes().to_vec(),
         fingerprint: Sha256::digest(cert_der).into(),
-        not_before: tbs.validity.not_before.to_string(),
-        not_after: tbs.validity.not_after.to_string(),
+        not_before: tbs.validity().not_before.to_string(),
+        not_after: tbs.validity().not_after.to_string(),
         public_key,
     })
 }

@@ -22,7 +22,7 @@ ykman apdu      Send raw APDUs to the YubiKey
 
 ### Prerequisites
 
-Building requires Rust 1.88 or later and a native linker/toolchain.
+Building requires Rust 1.89 or later and a native linker/toolchain.
 On Debian/Ubuntu:
 
 ```sh
@@ -51,7 +51,7 @@ such as GNOME Keyring.
 The crates.io installation command selects the beta explicitly:
 
 ```sh
-cargo install ykman-cli --version 6.0.0-beta.0 --locked
+cargo install ykman-cli --version 6.0.0-beta.1 --locked
 ```
 
 To install from a repository checkout instead:

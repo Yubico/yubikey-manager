@@ -1,6 +1,6 @@
 [package]
 name = "ykman-cli"
-version = "6.0.0-beta.0.dev.0"
+version = "6.0.0-beta.1.dev.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -48,7 +48,6 @@ p384 = { workspace = true, features = ["pkcs8", "ecdsa"] }
 rsa.workspace = true
 ed25519-dalek = { workspace = true, features = ["alloc", "pkcs8"] }
 sha2 = { workspace = true, features = ["oid"] }
-sha2-legacy.workspace = true
 subtle.workspace = true
 zeroize.workspace = true
 quick-xml.workspace = true
@@ -69,6 +68,7 @@ flate2.workspace = true
 winresource.workspace = true
 
 [dev-dependencies]
+rsa = { workspace = true, features = ["hazmat"] }
 assert_cmd.workspace = true
 libc.workspace = true
 predicates.workspace = true
