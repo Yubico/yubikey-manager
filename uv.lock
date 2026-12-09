@@ -928,12 +928,12 @@ wheels = [
 
 [[package]]
 name = "yubikey-manager"
-version = "6.0.0b1"
+version = "6.0.0b2.dev0"
 source = { editable = "packages/ykman" }
 
 [[package]]
 name = "yubikey-manager-workspace"
-version = "6.0.0b1"
+version = "6.0.0b2.dev0"
 source = { virtual = "." }
 
 [package.dev-dependencies]
@@ -964,7 +964,7 @@ dev = [
 
 [[package]]
 name = "yubikit"
-version = "1.0.0b1"
+version = "1.0.0b2.dev0"
 source = { editable = "packages/yubikit" }
 dependencies = [
     { name = "cryptography" },

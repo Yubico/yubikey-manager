@@ -3511,7 +3511,7 @@ dependencies = [
 
 [[package]]
 name = "ykman"
-version = "1.0.0-beta.1"
+version = "1.0.0-beta.1.dev.0"
 dependencies = [
  "apple-native-keyring-store",
  "base64 0.22.1",
@@ -3539,7 +3539,7 @@ dependencies = [
 
 [[package]]
 name = "ykman-cli"
-version = "6.0.0-beta.1"
+version = "6.0.0-beta.1.dev.0"
 dependencies = [
  "aes 0.9.4",
  "anyhow",
@@ -3586,7 +3586,7 @@ dependencies = [
 
 [[package]]
 name = "ykman-svc"
-version = "1.0.0-beta.1"
+version = "1.0.0-beta.1.dev.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -3605,7 +3605,7 @@ dependencies = [
 
 [[package]]
 name = "yubikit"
-version = "1.0.0-beta.1"
+version = "1.0.0-beta.1.dev.0"
 dependencies = [
  "aes 0.9.4",
  "aes-gcm",
@@ -3655,7 +3655,7 @@ dependencies = [
 
 [[package]]
 name = "yubikit-pyo3"
-version = "1.0.0-beta.1"
+version = "1.0.0-beta.1.dev.0"
 dependencies = [
  "elliptic-curve",
  "log",
