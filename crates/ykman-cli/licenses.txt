@@ -641,7 +641,7 @@ Used by:
 Apache License 2.0 (Apache-2.0)
 Used by:
   - cmov 0.5.4
-  - ctutils 0.4.8
+  - ctutils 0.4.9
   - flagset 0.4.7
   - zeroize 1.9.2
   - zeroize_derive 1.5.0
@@ -2578,7 +2578,7 @@ limitations under the License.
 --------------------------------------------------------------------------------
 Apache License 2.0 (Apache-2.0)
 Used by:
-  - ctrlc 3.5.3
+  - ctrlc 3.5.4
 --------------------------------------------------------------------------------
                               Apache License
                         Version 2.0, January 2004
@@ -3879,7 +3879,7 @@ Used by:
   - security-framework-sys 2.17.0
   - security-framework 3.7.0
   - smallvec 1.16.6
-  - uuid 1.26.1
+  - uuid 1.29.3
   - wasi 0.11.1+wasi-snapshot-preview1
   - wasm-bindgen-macro-support 0.2.130
   - wasm-bindgen-macro 0.2.130
@@ -4724,7 +4724,7 @@ Used by:
   - base16ct 1.0.0
   - base64ct 1.8.3
   - block-buffer 0.10.4
-  - block-buffer 0.12.1
+  - block-buffer 0.12.2
   - block-padding 0.3.3
   - block-padding 0.4.2
   - cbc 0.1.2
@@ -4738,7 +4738,7 @@ Used by:
   - cpubits 0.1.1
   - cpufeatures 0.2.17
   - cpufeatures 0.3.1
-  - crypto-bigint 0.7.11
+  - crypto-bigint 0.7.12
   - crypto-common 0.1.7
   - crypto-common 0.2.2
   - ctr 0.10.1
@@ -5391,7 +5391,7 @@ APPENDIX: How to apply the Apache License to your work.
 Apache License 2.0 (Apache-2.0)
 Used by:
   - getrandom 0.2.17
-  - getrandom 0.4.3
+  - getrandom 0.4.4
 --------------------------------------------------------------------------------
                               Apache License
                         Version 2.0, January 2004
@@ -6236,20 +6236,20 @@ Used by:
   - libc 0.2.191
   - miniz_oxide 0.9.1
   - num-conv 0.2.2
-  - p12-keystore 0.4.1
+  - p12-keystore 0.4.2
   - pin-project-lite 0.2.19
   - portable-atomic-util 0.2.8
   - portable-atomic 1.15.0
   - proc-macro2 1.0.107
   - quote 1.0.47
-  - r-efi 6.0.0
-  - rand 0.10.4
+  - r-efi 7.2.0
+  - rand 0.10.5
   - rpassword 7.5.5
   - rtoolbox 0.0.6
-  - serde 1.0.229
-  - serde_core 1.0.229
-  - serde_derive 1.0.229
-  - serde_json 1.0.154
+  - serde 1.0.230
+  - serde_core 1.0.230
+  - serde_derive 1.0.230
+  - serde_json 1.0.157
   - syn 2.0.119
   - syn 3.0.10
   - thiserror-impl 2.0.21
@@ -6992,11 +6992,11 @@ MIT License (MIT)
 Used by:
   - aho-corasick 1.1.5
   - byteorder 1.5.1
-  - jiff-core 1.1.0
+  - jiff-core 1.1.1
   - jiff-tzdb-platform 1.0.0
   - jiff-tzdb 1.0.0
-  - jiff 1.1.0
-  - memchr 2.8.3
+  - jiff 1.1.1
+  - memchr 2.8.4
 --------------------------------------------------------------------------------
 The MIT License (MIT)
 
