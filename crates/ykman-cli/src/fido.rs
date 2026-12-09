@@ -1844,10 +1844,7 @@ mod tests {
             assert_eq!(format_credential_algorithm(Some(id), false), expected);
             assert_eq!(format_credential_algorithm(Some(id), true), id.to_string());
         }
-        assert_eq!(
-            format_credential_algorithm(None, false),
-            "Unknown"
-        );
+        assert_eq!(format_credential_algorithm(None, false), "Unknown");
         assert_eq!(format_credential_algorithm(None, true), "");
     }
 
