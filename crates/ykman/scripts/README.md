@@ -6,10 +6,15 @@ XKB data and embedded as `../src/keyboard_layouts.bin`.
 
 ## Regenerating
 
-Requires `libxkbcommon` and the XKB layout database (`xkb-data` on Debian/Ubuntu):
+Requires `libxkbcommon` and the XKB layout database (`xkb-data` on Debian/Ubuntu
+and `xkeyboard-config` on openSUSE):
 
 ```sh
+# Debian/Ubuntu
 sudo apt install libxkbcommon0 xkb-data
+
+# openSUSE
+sudo zypper install libxkbcommon0 xkeyboard-config
 ```
 
 Then, from anywhere in the repo:

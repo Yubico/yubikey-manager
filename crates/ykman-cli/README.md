@@ -35,6 +35,12 @@ On Fedora:
 sudo dnf install gcc pkgconf-pkg-config pcsc-lite-devel systemd-devel dbus-devel pcsc-lite
 ```
 
+On openSUSE:
+
+```sh
+sudo zypper install gcc pkg-config pcsc-lite-devel systemd-devel dbus-1-devel pcsc-lite
+```
+
 On macOS, install the Xcode Command Line Tools (`xcode-select --install`).
 On Windows, use the Rust MSVC toolchain with Visual Studio Build Tools,
 including the Desktop development with C++ workload and Windows SDK.
