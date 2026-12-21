@@ -100,7 +100,7 @@ def generate_key_asymmetric(
 
 class TestCredentialManagement:
     @condition.min_version(5, 8)
-    @pytest.mark.parametrize("password", ["a" * 16, "\u00e9" * 8])
+    @pytest.mark.parametrize("password", ["a1b2c3d4e5f6g7h8", "\u00e9" * 8])
     def test_credential_password_byte_limits(self, session, management_key, password):
         credential = import_key_derived(session, management_key, password)
         try:
