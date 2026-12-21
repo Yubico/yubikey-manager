@@ -6,6 +6,7 @@
  ** CLI: Check whether the YubiKey supports a command before prompting for PINs, passwords or confirmation, so unsupported operations in "oath", "piv", "openpgp", "hsmauth" and "config reset" fail early with a clear error. Prompts now fail on end of input instead of retrying.
  ** CLI: Show a clear error when "hsmauth credentials change-password" is used on a YubiKey that doesn't support it.
  ** Library: Add public minimum firmware version constants for OATH, OpenPGP, PIV and YubiHSM Auth features.
+ ** Library: Retry FIDO HID requests for up to 3 seconds when the YubiKey reports the channel as busy, such as right after a CTAP command over the smart card interface.
  ** Python SDK: Build yubikit wheels for CPython 3.11 to 3.15 on all platforms.
  ** Python SDK: Raise yubikit.core.fido.CtapError, with the CTAP2 status as a CtapStatus in its "code" attribute, when the authenticator returns an error status, instead of OSError.
 

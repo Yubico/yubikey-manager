@@ -58,6 +58,12 @@ const TYPE_INIT: u8 = 0x80;
 const INIT_HEADER_SIZE: usize = 7; // CID(4) + CMD(1) + LEN(2)
 const CONT_HEADER_SIZE: usize = 5; // CID(4) + SEQ(1)
 
+// The authenticator may report ERR_CHANNEL_BUSY while it is in use over
+// another interface (e.g. CTAP over CCID), in which case the request should
+// be retried.
+const BUSY_RETRY_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
+const BUSY_RETRY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// CTAP HID command identifiers.
 ///
 /// These correspond to the command byte in a CTAP HID initialization packet.
@@ -228,8 +234,31 @@ impl HidFidoConnection {
     }
 
     fn call_raw(&mut self, cmd: u8, data: &[u8]) -> Result<Vec<u8>, FidoError> {
-        self.send_request(cmd, data)?;
-        self.recv_response(cmd, &mut |_| {}, None)
+        self.call_with_busy_retry(cmd, data, &mut |_| {}, None)
+    }
+
+    /// Send a request and read the response, retrying while the authenticator
+    /// reports ERR_CHANNEL_BUSY (the request was not processed).
+    fn call_with_busy_retry(
+        &self,
+        cmd: u8,
+        data: &[u8],
+        on_keepalive: &mut dyn FnMut(u8),
+        cancel: Option<&dyn Fn() -> bool>,
+    ) -> Result<Vec<u8>, FidoError> {
+        let deadline = std::time::Instant::now() + BUSY_RETRY_TIMEOUT;
+        loop {
+            self.send_request(cmd, data)?;
+            match self.recv_response(cmd, on_keepalive, cancel) {
+                Err(FidoError::CtapHidError(CtapHidError::ChannelBusy))
+                    if std::time::Instant::now() < deadline && !cancel.is_some_and(|f| f()) =>
+                {
+                    log::debug!("CTAP HID channel busy, retrying");
+                    std::thread::sleep(BUSY_RETRY_INTERVAL);
+                }
+                result => return result,
+            }
+        }
     }
 
     fn send_request(&self, cmd: u8, data: &[u8]) -> Result<(), FidoError> {
@@ -383,10 +412,9 @@ impl crate::fido::FidoConnection for HidFidoConnection {
         on_keepalive: Option<&mut dyn FnMut(u8)>,
         cancel: Option<&dyn Fn() -> bool>,
     ) -> Result<Vec<u8>, FidoError> {
-        self.send_request(cmd, data)?;
         let mut noop = |_: u8| {};
         let on_keepalive = on_keepalive.unwrap_or(&mut noop);
-        self.recv_response(cmd, on_keepalive, cancel)
+        self.call_with_busy_retry(cmd, data, on_keepalive, cancel)
     }
 
     fn device_version(&self) -> crate::core::Version {
