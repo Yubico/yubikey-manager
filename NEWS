@@ -7,6 +7,7 @@
  ** CLI: Show a clear error when "hsmauth credentials change-password" is used on a YubiKey that doesn't support it.
  ** Library: Add public minimum firmware version constants for OATH, OpenPGP, PIV and YubiHSM Auth features.
  ** Python SDK: Build yubikit wheels for CPython 3.11 to 3.15 on all platforms.
+ ** Python SDK: Raise yubikit.core.fido.CtapError, with the CTAP2 status as a CtapStatus in its "code" attribute, when the authenticator returns an error status, instead of OSError.
 
 * Version 6.0.0-beta.1 (released 2026-12-09)
  ** CLI: Restore 5.x short options that were changed or dropped: "otp chalresp -t/-T", "otp calculate -T", "otp settings -A", "oath -r", "list -r", and "openpgp access change-reset-code/unblock-pin -r".

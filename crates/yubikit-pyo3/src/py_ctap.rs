@@ -12,7 +12,7 @@ use yubikit::ctap2::{
 };
 
 use crate::py_bridge::{
-    BoxedFidoConnection, BoxedSmartCardConnection, extract_fido_connection,
+    BoxedFidoConnection, BoxedSmartCardConnection, ctap_status_err, extract_fido_connection,
     extract_smartcard_connection, restore_fido_connection, restore_smartcard_connection,
 };
 
@@ -20,9 +20,9 @@ use crate::py_bridge::{
 // Error mapping
 // ---------------------------------------------------------------------------
 
-fn ctap2_err<E: std::error::Error + Send + Sync + 'static>(e: Ctap2Error<E>) -> PyErr {
+pub(crate) fn ctap2_err<E: std::error::Error + Send + Sync + 'static>(e: Ctap2Error<E>) -> PyErr {
     match e {
-        Ctap2Error::StatusError(status) => PyOSError::new_err(format!("CTAP2 error: {status}")),
+        Ctap2Error::StatusError(status) => ctap_status_err(status as u8),
         Ctap2Error::Transport(e) => PyOSError::new_err(e.to_string()),
         Ctap2Error::InvalidResponse(msg) => {
             PyValueError::new_err(format!("Invalid CTAP2 response: {msg}"))

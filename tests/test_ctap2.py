@@ -1,5 +1,5 @@
 import pytest
-from yubikit.core.fido import FidoConnection
+from yubikit.core.fido import CtapError, CtapStatus, FidoConnection
 from yubikit.ctap2 import ClientPin, Ctap2Session, PinProtocol
 
 
@@ -129,3 +129,30 @@ def test_client_pin_accepts_valid_peer(protocol):
         with ClientPin(session, PinProtocol(protocol)) as client_pin:
             client_pin.set_pin("2468")
         assert len(connection.requests) == 3
+
+
+class StatusConnection(CtapConnection):
+    def __init__(self, status):
+        super().__init__(b"\xa1\x01\x81\x68FIDO_2_0")
+        self.status = status
+
+    def call(self, cmd, data=b"", event=None, on_keepalive=None):
+        if data == b"\x04":
+            return super().call(cmd, data, event, on_keepalive)
+        return bytes([self.status])
+
+
+@pytest.mark.parametrize("status", [CtapStatus.PIN_INVALID, CtapStatus.NOT_ALLOWED])
+def test_status_error_raises_ctap_error(status):
+    with Ctap2Session(StatusConnection(status)) as session:
+        with pytest.raises(CtapError) as exc:
+            session.selection()
+        assert exc.value.code == status
+        assert status.name in str(exc.value)
+
+
+def test_unknown_status_maps_to_other():
+    with Ctap2Session(StatusConnection(0x6F)) as session:
+        with pytest.raises(CtapError) as exc:
+            session.selection()
+        assert exc.value.code == CtapStatus.OTHER

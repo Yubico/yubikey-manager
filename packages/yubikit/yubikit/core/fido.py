@@ -27,9 +27,79 @@
 
 import abc
 from collections.abc import Callable
+from enum import IntEnum, unique
 from threading import Event
 
-from . import USB_INTERFACE, Connection
+from . import USB_INTERFACE, CommandError, Connection
+
+
+@unique
+class CtapStatus(IntEnum):
+    """CTAP2 status codes returned by the authenticator."""
+
+    SUCCESS = 0x00
+    INVALID_COMMAND = 0x01
+    INVALID_PARAMETER = 0x02
+    INVALID_LENGTH = 0x03
+    INVALID_SEQ = 0x04
+    TIMEOUT = 0x05
+    CHANNEL_BUSY = 0x06
+    LOCK_REQUIRED = 0x0A
+    INVALID_CHANNEL = 0x0B
+    CBOR_UNEXPECTED_TYPE = 0x11
+    INVALID_CBOR = 0x12
+    MISSING_PARAMETER = 0x14
+    LIMIT_EXCEEDED = 0x15
+    FP_DATABASE_FULL = 0x17
+    LARGE_BLOB_STORAGE_FULL = 0x18
+    CREDENTIAL_EXCLUDED = 0x19
+    PROCESSING = 0x21
+    INVALID_CREDENTIAL = 0x22
+    USER_ACTION_PENDING = 0x23
+    OPERATION_PENDING = 0x24
+    NO_OPERATIONS = 0x25
+    UNSUPPORTED_ALGORITHM = 0x26
+    OPERATION_DENIED = 0x27
+    KEY_STORE_FULL = 0x28
+    UNSUPPORTED_OPTION = 0x2B
+    INVALID_OPTION = 0x2C
+    KEEPALIVE_CANCEL = 0x2D
+    NO_CREDENTIALS = 0x2E
+    USER_ACTION_TIMEOUT = 0x2F
+    NOT_ALLOWED = 0x30
+    PIN_INVALID = 0x31
+    PIN_BLOCKED = 0x32
+    PIN_AUTH_INVALID = 0x33
+    PIN_AUTH_BLOCKED = 0x34
+    PIN_NOT_SET = 0x35
+    PUAT_REQUIRED = 0x36
+    PIN_POLICY_VIOLATION = 0x37
+    PIN_TOKEN_EXPIRED = 0x38
+    REQUEST_TOO_LARGE = 0x39
+    ACTION_TIMEOUT = 0x3A
+    UP_REQUIRED = 0x3B
+    UV_BLOCKED = 0x3C
+    INTEGRITY_FAILURE = 0x3D
+    INVALID_SUBCOMMAND = 0x3E
+    UV_INVALID = 0x3F
+    UNAUTHORIZED_PERMISSION = 0x40
+    OTHER = 0x7F
+
+
+class CtapError(CommandError):
+    """Thrown when the authenticator returns a CTAP2 error status."""
+
+    def __init__(self, code: int):
+        try:
+            self.code: CtapStatus | int = CtapStatus(code)
+        except ValueError:
+            self.code = code
+        super().__init__(self.code)
+
+    def __str__(self):
+        if isinstance(self.code, CtapStatus):
+            return f"CTAP error: 0x{self.code:02X} - {self.code.name}"
+        return f"CTAP error: 0x{self.code:02X}"
 
 
 class FidoConnection(Connection, metaclass=abc.ABCMeta):

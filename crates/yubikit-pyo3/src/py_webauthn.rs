@@ -19,7 +19,7 @@ use crate::py_ctap::make_cancel_fn;
 
 fn webauthn_err<E: std::error::Error + Send + Sync + 'static>(e: ClientError<E>) -> PyErr {
     match e {
-        ClientError::Ctap(e) => PyOSError::new_err(format!("CTAP2 error: {e}")),
+        ClientError::Ctap(e) => crate::py_ctap::ctap2_err(e),
         ClientError::ConfigurationUnsupported(msg) => {
             PyOSError::new_err(format!("configuration unsupported: {msg}"))
         }
@@ -168,7 +168,7 @@ impl PyWebAuthnClientFido {
         let session = Ctap2Session::new(ctap).map_err(|(e, ctap)| {
             let conn = ctap.into_connection();
             let _ = restore_fido_connection(connection, conn);
-            PyOSError::new_err(format!("CTAP2 init failed: {e}"))
+            crate::py_ctap::ctap2_err(e)
         })?;
 
         let interaction = PyUserInteraction {
@@ -307,7 +307,7 @@ impl PyWebAuthnClientCcid {
         let session = Ctap2Session::new(ctap).map_err(|(e, ctap)| {
             let conn = ctap.into_connection();
             let _ = restore_smartcard_connection(connection, conn);
-            PyOSError::new_err(format!("CTAP2 init failed: {e}"))
+            crate::py_ctap::ctap2_err(e)
         })?;
 
         let interaction = PyUserInteraction {

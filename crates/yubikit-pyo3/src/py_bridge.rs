@@ -45,6 +45,22 @@ pub fn bad_response_err(msg: String) -> PyErr {
     python_exception_or_runtime("yubikit.core", "BadResponseError", msg)
 }
 
+/// Convert a CTAP2 status code to `yubikit.core.fido.CtapError(code)`.
+pub fn ctap_status_err(status: u8) -> PyErr {
+    Python::attach(|py| {
+        match py
+            .import("yubikit.core.fido")
+            .and_then(|module| module.getattr("CtapError"))
+            .and_then(|cls| cls.call1((status,)))
+        {
+            Ok(exc) => PyErr::from_value(exc),
+            Err(_) => {
+                pyo3::exceptions::PyRuntimeError::new_err(format!("CTAP error: 0x{status:02X}"))
+            }
+        }
+    })
+}
+
 pub fn invalid_pin_err(retries: u32) -> PyErr {
     Python::attach(|py| {
         match py
