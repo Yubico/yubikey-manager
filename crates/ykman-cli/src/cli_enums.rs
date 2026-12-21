@@ -449,3 +449,29 @@ pub enum CliSdKeyType {
     Scp03,
     Scp11,
 }
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+pub enum CliSdCurve {
+    #[value(name = "secp256r1", alias = "p256")]
+    Secp256r1,
+    #[value(name = "secp384r1", alias = "p384")]
+    Secp384r1,
+    #[value(name = "secp521r1", alias = "p521")]
+    Secp521r1,
+    #[value(name = "brainpoolp384r1")]
+    BrainpoolP384r1,
+    #[value(name = "brainpoolp512r1")]
+    BrainpoolP512r1,
+}
+
+impl From<CliSdCurve> for yubikit::securitydomain::Curve {
+    fn from(curve: CliSdCurve) -> Self {
+        match curve {
+            CliSdCurve::Secp256r1 => Self::Secp256r1,
+            CliSdCurve::Secp384r1 => Self::Secp384r1,
+            CliSdCurve::Secp521r1 => Self::Secp521r1,
+            CliSdCurve::BrainpoolP384r1 => Self::BrainpoolP384r1,
+            CliSdCurve::BrainpoolP512r1 => Self::BrainpoolP512r1,
+        }
+    }
+}

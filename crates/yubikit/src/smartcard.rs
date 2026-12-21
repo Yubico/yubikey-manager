@@ -292,8 +292,9 @@ pub enum ScpKeyParams {
         kvn: u8,
         /// Security Domain ECKA public key.
         pk_sd_ecka: Vec<u8>,
-        /// OCE ECKA private key (32 bytes).
-        sk_oce_ecka: [u8; 32],
+        /// OCE ECKA private key as a raw big-endian scalar, zero-padded to the
+        /// curve size. Must be on the same curve as `pk_sd_ecka`.
+        sk_oce_ecka: Vec<u8>,
         /// OCE certificate chain.
         certificates: Vec<Vec<u8>>,
         /// Optional OCE key reference (KID, KVN).
@@ -1137,7 +1138,7 @@ impl<C: SmartCardConnection> SmartCardProtocol<C> {
     /// - `kid`: SCP key ID (`0x11` for 11a, `0x13` for 11b, `0x15` for 11c)
     /// - `kvn`: key version number
     /// - `pk_sd_ecka`: card's static public key (uncompressed SEC1 point)
-    /// - `sk_oce_ecka`: OCE private key (raw 32-byte scalar, for 11a/c)
+    /// - `sk_oce_ecka`: OCE private key (raw scalar on the card key's curve, for 11a/c)
     /// - `certificates`: DER-encoded certificate chain, leaf-last (for 11a/c)
     /// - `oce_ref`: `(kid, kvn)` for the OCE key reference (for 11a/c)
     ///
@@ -1154,12 +1155,8 @@ impl<C: SmartCardConnection> SmartCardProtocol<C> {
     ) -> Result<Option<Dek>, SmartCardError> {
         self.scp_state = None;
         self.scp_failed = true;
+        use crate::__internal::ecdh;
         use crate::__internal::tlv::tlv_encode;
-        use elliptic_curve::sec1::FromSec1Point;
-        use p256::{
-            PublicKey, Sec1Point, SecretKey,
-            elliptic_curve::{Generate, sec1::ToSec1Point},
-        };
 
         // SCP11 params byte
         let params = match kid {
@@ -1174,6 +1171,25 @@ impl<C: SmartCardConnection> SmartCardProtocol<C> {
         };
         let is_scp11b = kid == 0x13;
 
+        // The curve is implied by the SD public key, which the OCE key must share.
+        let curve = ecdh::curve_of_public_key(pk_sd_ecka).ok_or_else(|| {
+            SmartCardError::InvalidData("Unsupported or invalid card static key".into())
+        })?;
+        let sk_oce_ecka = if is_scp11b {
+            None
+        } else {
+            let sk = sk_oce_ecka.ok_or_else(|| {
+                SmartCardError::InvalidState("OCE private key required for SCP11a/c".into())
+            })?;
+            if sk.len() != ecdh::scalar_len(curve) {
+                return Err(SmartCardError::InvalidData(format!(
+                    "OCE private key must be a {} byte {curve:?} scalar",
+                    ecdh::scalar_len(curve)
+                )));
+            }
+            Some(sk)
+        };
+
         // 2. Upload certificate chain for SCP11a/c
         if !is_scp11b {
             let (oce_kid, oce_kvn) = oce_ref.ok_or_else(|| {
@@ -1186,13 +1202,10 @@ impl<C: SmartCardConnection> SmartCardProtocol<C> {
             }
         }
 
-        // Generate host ephemeral P-256 key pair.
-        // Use SecretKey so the scalar remains available for a second ECDH in SCP11b.
-        let eph_sk = SecretKey::try_generate().map_err(|e| {
+        // Generate host ephemeral key pair on the same curve as the card key.
+        let (eph_sk, epk_bytes) = ecdh::generate(curve).map_err(|e| {
             SmartCardError::InvalidState(format!("Failed to generate SCP11 ephemeral key: {e}"))
         })?;
-        let eph_pk = eph_sk.public_key();
-        let epk_bytes = eph_pk.to_sec1_point(false);
 
         // Build key agreement TLV data
         let key_usage: u8 = 0x3C;
@@ -1208,7 +1221,7 @@ impl<C: SmartCardConnection> SmartCardProtocol<C> {
             v
         };
         let a6 = tlv_encode(0xA6, &inner_a6);
-        let tag_5f49 = tlv_encode(0x5F49, epk_bytes.as_bytes());
+        let tag_5f49 = tlv_encode(0x5F49, &epk_bytes);
 
         let mut key_agreement_data = Vec::new();
         key_agreement_data.extend_from_slice(&a6);
@@ -1251,39 +1264,18 @@ impl<C: SmartCardConnection> SmartCardProtocol<C> {
         key_agreement_data.extend_from_slice(&resp[tlv_start..tlv_end]);
 
         // Perform ECDH
-        let card_eph_point = Sec1Point::from_bytes(epk_sd_ecka_bytes)
-            .map_err(|e| SmartCardError::InvalidData(format!("Invalid card ephemeral key: {e}")))?;
-        let card_eph_pk = Option::<PublicKey>::from(PublicKey::from_sec1_point(&card_eph_point))
-            .ok_or_else(|| SmartCardError::InvalidData("Card ephemeral key not on curve".into()))?;
-
-        let card_static_point = Sec1Point::from_bytes(pk_sd_ecka)
-            .map_err(|e| SmartCardError::InvalidData(format!("Invalid card static key: {e}")))?;
-        let card_static_pk = Option::<PublicKey>::from(PublicKey::from_sec1_point(
-            &card_static_point,
-        ))
-        .ok_or_else(|| SmartCardError::InvalidData("Card static key not on curve".into()))?;
-
         // shared1 = ECDH(eph_sk, card_eph_pk)
-        let shared1 =
-            p256::ecdh::diffie_hellman(eph_sk.to_nonzero_scalar(), card_eph_pk.as_affine());
+        let shared1 = ecdh::diffie_hellman(curve, &eph_sk, epk_sd_ecka_bytes)
+            .map_err(|e| SmartCardError::InvalidData(format!("Invalid card ephemeral key: {e}")))?;
 
         // shared2: for SCP11b reuse eph_sk, for 11a/c use the static OCE key
-        let shared2 = if is_scp11b {
-            p256::ecdh::diffie_hellman(eph_sk.to_nonzero_scalar(), card_static_pk.as_affine())
-        } else {
-            let oce_scalar = sk_oce_ecka.ok_or_else(|| {
-                SmartCardError::InvalidState("OCE private key required for SCP11a/c".into())
-            })?;
-            let oce_sk = SecretKey::from_slice(oce_scalar).map_err(|e| {
-                SmartCardError::InvalidData(format!("Invalid OCE private key: {e}"))
-            })?;
-            p256::ecdh::diffie_hellman(oce_sk.to_nonzero_scalar(), card_static_pk.as_affine())
-        };
+        let shared2 = ecdh::diffie_hellman(curve, sk_oce_ecka.unwrap_or(&eph_sk), pk_sd_ecka)
+            .map_err(|e| SmartCardError::InvalidData(format!("SCP11 key agreement failed: {e}")))?;
 
         // Concatenate shared secrets
-        let mut shared_secret = Zeroizing::new(Vec::with_capacity(64));
-        shared_secret.extend_from_slice(shared1.raw_secret_bytes().as_slice());
-        shared_secret.extend_from_slice(shared2.raw_secret_bytes().as_slice());
+        let mut shared_secret = Zeroizing::new(Vec::with_capacity(shared1.len() + shared2.len()));
+        shared_secret.extend_from_slice(&shared1);
+        shared_secret.extend_from_slice(&shared2);
 
         // X9.63 KDF: derive 80 bytes (5 × 16-byte keys)
         let shared_info = [key_usage, key_type, key_len];
@@ -1742,9 +1734,9 @@ mod tests {
             (Curve::Secp256r1, 31),
             (Curve::BrainpoolP256r1, 32),
             (Curve::Secp384r1, 32),
-            (Curve::BrainpoolP384r1, 48),
+            (Curve::BrainpoolP384r1, 64),
             (Curve::BrainpoolP512r1, 63),
-            (Curve::Secp521r1, 66),
+            (Curve::Secp521r1, 64),
         ] {
             assert!(matches!(
                 session.put_key_ec_private(key, &vec![1; len], curve, 0),
@@ -1757,6 +1749,10 @@ mod tests {
             TestScpResponse::Protected(vec![key.kvn], SW_OK);
         session
             .put_key_ec_private(key, &[1; 32], Curve::Secp256r1, 0)
+            .unwrap();
+        assert!(session.protocol().has_scp());
+        session
+            .put_key_ec_private(key, &[1; 66], Curve::Secp521r1, 0)
             .unwrap();
         assert!(session.protocol().has_scp());
     }

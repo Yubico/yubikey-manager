@@ -98,6 +98,43 @@ fn test_sd_keys_generate() {
 }
 
 #[test]
+fn test_sd_keys_generate_curves() {
+    require_capability!("CCID");
+    if skip_before_version((5, 8, 1), "Security Domain extended curves") {
+        return;
+    }
+    if skip_if_fips_over_nfc("Security Domain key generation") {
+        return;
+    }
+
+    let output_dir = tempfile::tempdir().expect("failed to create temporary output directory");
+    for curve in [
+        "secp384r1",
+        "secp521r1",
+        "brainpoolp384r1",
+        "brainpoolp512r1",
+    ] {
+        sd_reset();
+        let output_path = output_dir.path().join(format!("{curve}.pem"));
+        ykman_dev_scp()
+            .args(["sd", "keys", "generate", "13", "04", "--replace-kvn", "01"])
+            .args(["--curve", curve])
+            .arg(&output_path)
+            .assert()
+            .success();
+        let pem = fs::read_to_string(&output_path).expect("failed to read public key");
+        assert!(pem.starts_with("-----BEGIN PUBLIC KEY-----"), "{curve}");
+
+        // Authenticate with SCP11b using the generated key
+        ykman_dev()
+            .args(["--scp-sd", "13", "04", "sd", "info"])
+            .assert()
+            .success();
+    }
+    sd_reset();
+}
+
+#[test]
 fn test_sd_keys_import_scp03() {
     require_capability!("CCID");
     if skip_before_version((5, 7, 2), "Security Domain") {

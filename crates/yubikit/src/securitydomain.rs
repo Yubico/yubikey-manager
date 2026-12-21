@@ -157,9 +157,20 @@ impl KeyType {
 // Curve
 // ---------------------------------------------------------------------------
 
+/// Minimum firmware version supporting SCP11 keys on curves other than P-256
+/// ([`Curve::Secp384r1`], [`Curve::Secp521r1`], [`Curve::BrainpoolP384r1`] and
+/// [`Curve::BrainpoolP512r1`]).
+///
+/// The Security Domain does not report the firmware version, so callers should
+/// check this against the version reported by the Management application.
+pub const SCP11_EXTENDED_CURVES_MIN_VERSION: Version = Version(5, 8, 1);
+
 /// Elliptic curve identifiers for SCP11.
 ///
-/// Only [`Curve::Secp256r1`] is supported for key generation and import.
+/// [`Curve::Secp256r1`] is supported on all YubiKeys with SCP11. Firmware
+/// [`SCP11_EXTENDED_CURVES_MIN_VERSION`] and later also support
+/// [`Curve::Secp384r1`], [`Curve::Secp521r1`], [`Curve::BrainpoolP384r1`] and
+/// [`Curve::BrainpoolP512r1`]. [`Curve::BrainpoolP256r1`] is not supported.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 #[repr(u8)]
@@ -180,12 +191,27 @@ pub enum Curve {
 
 impl Curve {
     fn require_supported(self) -> Result<(), SecurityDomainError> {
-        if self != Self::Secp256r1 {
+        if self == Self::BrainpoolP256r1 {
             return Err(SecurityDomainError::NotSupported(
-                "Only P-256 EC keys are supported".into(),
+                "BrainpoolP256r1 keys are not supported".into(),
             ));
         }
         Ok(())
+    }
+
+    /// Length in bytes of a private key scalar on this curve.
+    pub fn scalar_len(&self) -> usize {
+        match self {
+            Self::Secp256r1 | Self::BrainpoolP256r1 => 32,
+            Self::Secp384r1 | Self::BrainpoolP384r1 => 48,
+            Self::Secp521r1 => 66,
+            Self::BrainpoolP512r1 => 64,
+        }
+    }
+
+    /// Length in bytes of an uncompressed SEC1 public key on this curve.
+    pub fn public_key_len(&self) -> usize {
+        1 + 2 * self.scalar_len()
     }
 
     /// Convert a raw byte to the corresponding [`Curve`], if recognized.
@@ -219,20 +245,13 @@ impl Curve {
         }
     }
 
-    /// Detect curve from an uncompressed SEC1 public key (0x04 || x || y).
-    /// Uses the byte length to determine the curve.
+    /// Detect the curve of an uncompressed SEC1 public key (0x04 || x || y).
+    ///
+    /// The point is validated against each supported curve, which
+    /// distinguishes NIST and Brainpool curves of the same size. Returns
+    /// `None` if the point is not valid on any supported curve.
     pub fn from_public_key_bytes(data: &[u8]) -> Option<Self> {
-        if data.first() != Some(&0x04) {
-            return None;
-        }
-        let coord_len = (data.len() - 1) / 2;
-        match coord_len {
-            32 => Some(Self::Secp256r1), // Could also be BrainpoolP256r1
-            48 => Some(Self::Secp384r1), // Could also be BrainpoolP384r1
-            64 => Some(Self::BrainpoolP512r1),
-            66 => Some(Self::Secp521r1),
-            _ => None,
-        }
+        crate::__internal::ecdh::curve_of_public_key(data)
     }
 }
 
@@ -778,7 +797,7 @@ impl<C: SmartCardConnection> SecurityDomainSession<C> {
     /// Generate a new SCP11 EC key pair.
     ///
     /// Requires OCE verification. Use `replace_kvn` to replace an existing key.
-    /// Only P-256 is supported.
+    /// See [`Curve`] for supported curves.
     /// Returns the public key as SEC1 uncompressed point bytes.
     pub fn generate_ec_key(
         &mut self,
@@ -852,7 +871,8 @@ impl<C: SmartCardConnection> SecurityDomainSession<C> {
     /// Import an EC private key.
     ///
     /// Requires OCE verification and an active SCP session with a DEK key.
-    /// Only P-256 is supported. `private_key` is the 32-byte raw scalar (big-endian).
+    /// See [`Curve`] for supported curves. `private_key` is the raw big-endian
+    /// scalar, zero-padded to [`Curve::scalar_len`] bytes.
     /// Use `replace_kvn` to replace an existing key.
     pub fn put_key_ec_private(
         &mut self,
@@ -863,10 +883,11 @@ impl<C: SmartCardConnection> SecurityDomainSession<C> {
     ) -> Result<(), SecurityDomainError> {
         curve.require_supported()?;
         log::debug!("Importing EC private key");
-        if private_key.len() != 32 {
-            return Err(SecurityDomainError::InvalidData(
-                "P-256 private key must be 32 bytes".into(),
-            ));
+        if private_key.len() != curve.scalar_len() {
+            return Err(SecurityDomainError::InvalidData(format!(
+                "{curve:?} private key must be {} bytes",
+                curve.scalar_len()
+            )));
         }
         let dek: &[u8] = self
             .dek
@@ -876,9 +897,19 @@ impl<C: SmartCardConnection> SecurityDomainSession<C> {
                 SecurityDomainError::InvalidData("No DEK available (SCP session required)".into())
             })?;
 
-        let encrypted = encrypt_cbc_zero_iv(dek, private_key);
+        // Scalars that are not a multiple of the AES block size (P-521) are
+        // zero-padded and prefixed with their length, as defined by GP.
+        let value = if private_key.len().is_multiple_of(16) {
+            encrypt_cbc_zero_iv(dek, private_key)
+        } else {
+            let mut padded = zeroize::Zeroizing::new(private_key.to_vec());
+            padded.resize(private_key.len().div_ceil(16) * 16, 0);
+            let mut value = vec![private_key.len() as u8];
+            value.extend(encrypt_cbc_zero_iv(dek, &padded));
+            value
+        };
         let mut data = vec![key.kvn];
-        data.extend_from_slice(&tlv_encode(KeyType::EccPrivateKey as u32, &encrypted));
+        data.extend_from_slice(&tlv_encode(KeyType::EccPrivateKey as u32, &value));
         data.extend_from_slice(&tlv_encode(KeyType::EccKeyParams as u32, &[curve as u8]));
         data.push(0x00); // No KCV for EC keys
 
@@ -898,7 +929,7 @@ impl<C: SmartCardConnection> SecurityDomainSession<C> {
     /// Import an EC public key.
     ///
     /// Requires OCE verification.
-    /// Only P-256 is supported.
+    /// See [`Curve`] for supported curves.
     /// `public_key` is the SEC1 uncompressed point bytes (0x04 || x || y).
     /// Use `replace_kvn` to replace an existing key.
     pub fn put_key_ec_public(
@@ -910,6 +941,12 @@ impl<C: SmartCardConnection> SecurityDomainSession<C> {
     ) -> Result<(), SecurityDomainError> {
         curve.require_supported()?;
         log::debug!("Importing EC public key");
+        if public_key.len() != curve.public_key_len() || public_key[0] != 0x04 {
+            return Err(SecurityDomainError::InvalidData(format!(
+                "{curve:?} public key must be a {} byte uncompressed point",
+                curve.public_key_len()
+            )));
+        }
         let mut data = vec![key.kvn];
         data.extend_from_slice(&tlv_encode(KeyType::EccPublicKey as u32, public_key));
         data.extend_from_slice(&tlv_encode(KeyType::EccKeyParams as u32, &[curve as u8]));
@@ -962,53 +999,65 @@ mod tests {
             version: Version(5, 7, 2),
             dek: None,
         };
-        for len in [0, 1, 16, 31, 32, 33, 48, 64, 66, 80] {
-            let result = session.put_key_ec_private(
-                KeyRef::new(0x13, 2),
-                &vec![1; len],
-                Curve::Secp256r1,
-                0,
-            );
-            let expected = if len == 32 {
-                "No DEK available (SCP session required)"
-            } else {
-                "P-256 private key must be 32 bytes"
-            };
-            assert!(matches!(
-                result,
-                Err(SecurityDomainError::InvalidData(message)) if message == expected
-            ));
+        for curve in [
+            Curve::Secp256r1,
+            Curve::Secp384r1,
+            Curve::Secp521r1,
+            Curve::BrainpoolP384r1,
+            Curve::BrainpoolP512r1,
+        ] {
+            for len in [0, 1, 16, 31, 32, 33, 48, 64, 66, 80] {
+                let result =
+                    session.put_key_ec_private(KeyRef::new(0x13, 2), &vec![1; len], curve, 0);
+                let expected = if len == curve.scalar_len() {
+                    "No DEK available (SCP session required)".to_string()
+                } else {
+                    format!("{curve:?} private key must be {} bytes", curve.scalar_len())
+                };
+                assert!(matches!(
+                    result,
+                    Err(SecurityDomainError::InvalidData(message)) if message == expected
+                ));
+            }
         }
     }
 
     #[test]
-    fn test_ec_operations_reject_other_curves_before_dek_or_apdus() {
+    fn test_ec_operations_reject_unsupported_input_before_apdus() {
         let mut session = SecurityDomainSession {
             protocol: SmartCardProtocol::new(NoApduConnection),
             version: Version(5, 7, 2),
             dek: None,
         };
         let key = KeyRef::new(0x13, 2);
-        for curve in [
-            Curve::Secp384r1,
-            Curve::Secp521r1,
-            Curve::BrainpoolP256r1,
-            Curve::BrainpoolP384r1,
-            Curve::BrainpoolP512r1,
+        let curve = Curve::BrainpoolP256r1;
+        assert!(matches!(
+            session.generate_ec_key(key, curve, 0),
+            Err(SecurityDomainError::NotSupported(_))
+        ));
+        assert!(matches!(
+            session.put_key_ec_private(key, &[1; 32], curve, 0),
+            Err(SecurityDomainError::NotSupported(_))
+        ));
+        assert!(matches!(
+            session.put_key_ec_public(key, &[4; 65], curve, 0),
+            Err(SecurityDomainError::NotSupported(_))
+        ));
+        for (curve, len) in [
+            (Curve::Secp256r1, 97),
+            (Curve::Secp384r1, 65),
+            (Curve::Secp521r1, 129),
+            (Curve::BrainpoolP512r1, 133),
         ] {
             assert!(matches!(
-                session.generate_ec_key(key, curve, 0),
-                Err(SecurityDomainError::NotSupported(_))
-            ));
-            assert!(matches!(
-                session.put_key_ec_private(key, &[1; 32], curve, 0),
-                Err(SecurityDomainError::NotSupported(_))
-            ));
-            assert!(matches!(
-                session.put_key_ec_public(key, &[0; 65], curve, 0),
-                Err(SecurityDomainError::NotSupported(_))
+                session.put_key_ec_public(key, &vec![4; len], curve, 0),
+                Err(SecurityDomainError::InvalidData(_))
             ));
         }
+        assert!(matches!(
+            session.put_key_ec_public(key, &[2; 65], Curve::Secp256r1, 0),
+            Err(SecurityDomainError::InvalidData(_))
+        ));
     }
 
     #[test]
@@ -1072,15 +1121,22 @@ mod tests {
 
     #[test]
     fn test_curve_from_public_key_bytes() {
-        // 65 bytes = 0x04 + 32 + 32 -> Secp256r1
+        for curve in [
+            Curve::Secp256r1,
+            Curve::Secp384r1,
+            Curve::Secp521r1,
+            Curve::BrainpoolP384r1,
+            Curve::BrainpoolP512r1,
+        ] {
+            let (_, key) = crate::__internal::ecdh::generate(curve).unwrap();
+            assert_eq!(key.len(), curve.public_key_len());
+            assert_eq!(Curve::from_public_key_bytes(&key), Some(curve));
+        }
+
+        // Not a point on any curve
         let mut key = vec![0x04];
         key.extend_from_slice(&[0u8; 64]);
-        assert_eq!(Curve::from_public_key_bytes(&key), Some(Curve::Secp256r1));
-
-        // 97 bytes = 0x04 + 48 + 48 -> Secp384r1
-        let mut key = vec![0x04];
-        key.extend_from_slice(&[0u8; 96]);
-        assert_eq!(Curve::from_public_key_bytes(&key), Some(Curve::Secp384r1));
+        assert_eq!(Curve::from_public_key_bytes(&key), None);
 
         // Missing 0x04 prefix
         assert_eq!(Curve::from_public_key_bytes(&[0x00; 65]), None);

@@ -2,9 +2,11 @@ use anyhow::{Result, anyhow};
 use clap::Subcommand;
 use yubikit::core::Transport;
 use yubikit::device::YubiKeyDevice;
-use yubikit::securitydomain::{KeyRef, ScpKid, SecurityDomainSession};
+use yubikit::securitydomain::{
+    Curve, KeyRef, SCP11_EXTENDED_CURVES_MIN_VERSION, ScpKid, SecurityDomainSession,
+};
 
-use crate::cli_enums::CliSdKeyType;
+use crate::cli_enums::{CliSdCurve, CliSdKeyType};
 use crate::scp::{self, ScpParams};
 use crate::util::{
     confirm, format_session_error, format_smartcard_connection_error, load_key_file, parse_hex_u8,
@@ -37,7 +39,9 @@ pub enum SecurityDomainKeysAction {
     /// Generate an EC key pair
     ///
     /// The private key is generated on the YubiKey, and stored under the given
-    /// KID and KVN. The public key is written to OUTPUT.
+    /// KID and KVN. The public key is written to OUTPUT in PEM format.
+    ///
+    /// Curves other than secp256r1 require YubiKey 5.8.1 or later.
     Generate {
         /// Key ID (hex)
         kid: String,
@@ -48,6 +52,9 @@ pub enum SecurityDomainKeysAction {
         /// Replace existing KVN
         #[arg(long, value_name = "KVN")]
         replace_kvn: Option<String>,
+        /// Elliptic curve of the key
+        #[arg(short = 'c', long, default_value = "secp256r1")]
+        curve: CliSdCurve,
     },
     /// Export the certificate chain for a key
     Export {
@@ -80,6 +87,8 @@ pub enum SecurityDomainKeysAction {
     /// With --key-type scp11 (default), INPUT is a PEM, DER or PKCS#12 file.
     /// KID 0x11, 0x13 and 0x15 expect a private key and (optionally) a
     /// certificate chain. KID 0x10 and 0x20-0x2F expect a CA-KLOC certificate.
+    /// EC keys must use secp256r1, or on YubiKey 5.8.1 or later, secp384r1,
+    /// secp521r1, brainpoolP384r1 or brainpoolP512r1.
     Import {
         /// Key ID (hex)
         kid: String,
@@ -123,11 +132,12 @@ impl SecurityDomainAction {
                     kvn,
                     output,
                     replace_kvn,
+                    curve,
                 } => {
                     let kid = parse_hex_u8(&kid)?;
                     let kvn = parse_hex_u8(&kvn)?;
                     let rkvn = replace_kvn.as_deref().map(parse_hex_u8).transpose()?;
-                    run_keys_generate(dev, scp_params, kid, kvn, &output, rkvn)
+                    run_keys_generate(dev, scp_params, kid, kvn, &output, rkvn, curve.into())
                 }
                 SecurityDomainKeysAction::Export { kid, kvn, output } => {
                     let kid = parse_hex_u8(&kid)?;
@@ -309,18 +319,17 @@ pub fn run_keys_generate(
     kvn: u8,
     output: &str,
     replace_kvn: Option<u8>,
+    curve: Curve,
 ) -> Result<()> {
+    check_curve_version(dev, curve)?;
     let key_ref = KeyRef::new(kid, kvn);
     let mut session = open_session(dev, scp_params)?;
     let pub_key = session
-        .generate_ec_key(
-            key_ref,
-            yubikit::securitydomain::Curve::Secp256r1,
-            replace_kvn.unwrap_or(0),
-        )
+        .generate_ec_key(key_ref, curve, replace_kvn.unwrap_or(0))
         .map_err(|e| anyhow!("Failed to generate key: {e}"))?;
 
-    write_file_or_stdout(output, &pub_key)?;
+    let pem = ykman::pki::pem_encode("PUBLIC KEY", &ec_public_key_spki(curve, &pub_key)?);
+    write_file_or_stdout(output, pem.as_bytes())?;
     println!(
         "EC key generated (KID=0x{kid:02X}, KVN=0x{kvn:02X}). Public key written to {output}."
     );
@@ -435,6 +444,7 @@ pub fn run_keys_import(
                     ));
                 }
                 let (pubkey, curve) = extract_ec_pubkey_and_curve(&certs[0])?;
+                check_curve_version(dev, curve)?;
                 session
                     .put_key_ec_public(key_ref, &pubkey, curve, replace_kvn.unwrap_or(0))
                     .map_err(|e| anyhow!("Failed to import CA public key: {e}"))?;
@@ -452,26 +462,10 @@ pub fn run_keys_import(
 
             // SCP11a/b/c key references: import private key + cert bundle
             if let Some(pk_der) = &private_key {
-                // Extract raw EC scalar from PKCS#8 or SEC1 DER encoding
-                use elliptic_curve::SecretKey;
-                use elliptic_curve::pkcs8::DecodePrivateKey;
-                let scalar_bytes =
-                    if let Ok(sk) = SecretKey::<p256::NistP256>::from_pkcs8_der(pk_der) {
-                        sk.to_bytes().as_slice().to_vec()
-                    } else if let Ok(sk) = SecretKey::<p256::NistP256>::from_sec1_der(pk_der) {
-                        sk.to_bytes().as_slice().to_vec()
-                    } else {
-                        return Err(anyhow!(
-                            "Failed to parse EC private key (expected P-256 PKCS#8/SEC1 DER)"
-                        ));
-                    };
+                let (curve, scalar) = scp::parse_ec_private_key(pk_der)?;
+                check_curve_version(dev, curve)?;
                 session
-                    .put_key_ec_private(
-                        key_ref,
-                        &scalar_bytes,
-                        yubikit::securitydomain::Curve::Secp256r1,
-                        replace_kvn.unwrap_or(0),
-                    )
+                    .put_key_ec_private(key_ref, &scalar, curve, replace_kvn.unwrap_or(0))
                     .map_err(|e| anyhow!("Failed to import EC private key: {e}"))?;
                 eprintln!("EC private key imported (KID=0x{kid:02X}, KVN=0x{kvn:02X}).");
             }
@@ -519,7 +513,36 @@ pub fn run_keys_set_allowlist(
     Ok(())
 }
 
-/// Extract a P-256 public key and its curve from a DER-encoded X.509 certificate.
+/// Check that the device supports SCP11 keys on `curve`.
+fn check_curve_version(dev: &dyn YubiKeyDevice, curve: Curve) -> Result<()> {
+    if curve == Curve::Secp256r1 {
+        return Ok(());
+    }
+    crate::context::check_version(
+        dev,
+        SCP11_EXTENDED_CURVES_MIN_VERSION,
+        &format!("SCP11 key on curve {curve:?}"),
+    )
+}
+
+/// Encode an uncompressed EC public key as a DER SubjectPublicKeyInfo.
+fn ec_public_key_spki(curve: Curve, point: &[u8]) -> Result<Vec<u8>> {
+    use x509_cert::der::asn1::{BitString, ObjectIdentifier};
+    use x509_cert::der::{Encode, asn1::Any};
+    use x509_cert::spki::{AlgorithmIdentifierOwned, SubjectPublicKeyInfoOwned};
+
+    let curve_oid = ObjectIdentifier::from_bytes(curve.oid())?;
+    Ok(SubjectPublicKeyInfoOwned {
+        algorithm: AlgorithmIdentifierOwned {
+            oid: ObjectIdentifier::new_unwrap("1.2.840.10045.2.1"),
+            parameters: Some(Any::from(&curve_oid)),
+        },
+        subject_public_key: BitString::from_bytes(point)?,
+    }
+    .to_der()?)
+}
+
+/// Extract an EC public key and its curve from a DER-encoded X.509 certificate.
 fn extract_ec_pubkey_and_curve(
     cert_der: &[u8],
 ) -> Result<(Vec<u8>, yubikit::securitydomain::Curve)> {
@@ -536,7 +559,6 @@ fn extract_ec_pubkey_and_curve(
         .ok_or_else(|| anyhow!("Public key has unused bits"))?;
 
     // Determine curve from the algorithm parameters
-    const P256_OID: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.10045.3.1.7");
 
     let params = spki
         .algorithm
@@ -550,13 +572,8 @@ fn extract_ec_pubkey_and_curve(
     )
     .map_err(|e| anyhow!("Failed to parse curve OID: {e}"))?;
 
-    let curve = if curve_oid == P256_OID {
-        yubikit::securitydomain::Curve::Secp256r1
-    } else {
-        return Err(anyhow!(
-            "Only P-256 EC keys are supported (curve OID: {curve_oid})"
-        ));
-    };
+    let curve = scp::sd_curve_from_oid(&curve_oid)
+        .ok_or_else(|| anyhow!("Unsupported EC curve (OID: {curve_oid})"))?;
 
     Ok((pk_bits.to_vec(), curve))
 }

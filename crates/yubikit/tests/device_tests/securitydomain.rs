@@ -191,7 +191,7 @@ fn load_scp11_keys(
         kid,
         kvn,
         pk_sd_ecka: pk_sd,
-        sk_oce_ecka: sk_oce.try_into().expect("sk_oce must be 32 bytes"),
+        sk_oce_ecka: sk_oce,
         certificates,
         oce_ref: Some((oce_ref.kid, oce_ref.kvn)),
     }
@@ -412,6 +412,83 @@ fn test_scp11b_import(#[case] tc: TestConnection) {
     // Clean up: reset to restore defaults
     let mut session = SecurityDomainSession::new(conn).expect("open session for reset");
     session.reset().expect("reset");
+    invalidate_scp11b_params();
+}
+
+/// Authenticate with SCP11b using `pk`, then reset the Security Domain.
+fn scp11b_auth_and_reset(conn: PcscSmartCardConnection, key: KeyRef, pk: Vec<u8>, what: &str) {
+    let params = ScpKeyParams::Scp11b {
+        kid: key.kid,
+        kvn: key.kvn,
+        pk_sd_ecka: pk,
+    };
+    let session = SecurityDomainSession::new_with_scp(conn, &params)
+        .map_err(|(e, _)| e)
+        .unwrap_or_else(|e| panic!("SCP11b auth with {what}: {e}"));
+    let mut session = SecurityDomainSession::new(session.into_connection()).expect("open session");
+    session.reset().expect("reset");
+}
+
+fn open_scp03_session(tc: &TestConnection) -> SecurityDomainSession<PcscSmartCardConnection> {
+    let mut session = open_securitydomain_session(tc);
+    ensure_default_keys(&mut session);
+    SecurityDomainSession::new_with_scp(session.into_connection(), &default_scp03_params())
+        .map_err(|(e, _)| e)
+        .expect("SCP03 auth")
+}
+
+#[rstest]
+#[case::smart_card(TestConnection::SmartCard)]
+fn test_scp11b_extended_curves(#[case] tc: TestConnection) {
+    use elliptic_curve::SecretKey;
+    use elliptic_curve::sec1::ToSec1Point;
+
+    skip_if_needed!(tc);
+    require_version!(yubikit::securitydomain::SCP11_EXTENDED_CURVES_MIN_VERSION);
+    let key = KeyRef::new(0x13, 0x04);
+
+    for curve in [
+        Curve::Secp384r1,
+        Curve::Secp521r1,
+        Curve::BrainpoolP384r1,
+        Curve::BrainpoolP512r1,
+    ] {
+        let mut session = open_scp03_session(&tc);
+        let pk = session
+            .generate_ec_key(key, curve, 0x01)
+            .unwrap_or_else(|e| panic!("generate {curve:?}: {e}"));
+        assert_eq!(pk.len(), curve.public_key_len());
+        assert_eq!(Curve::from_public_key_bytes(&pk), Some(curve));
+        scp11b_auth_and_reset(session.into_connection(), key, pk, &format!("{curve:?}"));
+    }
+
+    // P-521 scalars are not a multiple of the AES block size and use the
+    // length-prefixed import format.
+    let p384 = SecretKey::<p384::NistP384>::generate();
+    let p521 = SecretKey::<p521::NistP521>::generate();
+    for (curve, scalar, pk) in [
+        (
+            Curve::Secp384r1,
+            p384.to_bytes().to_vec(),
+            p384.public_key().to_sec1_point(false).as_bytes().to_vec(),
+        ),
+        (
+            Curve::Secp521r1,
+            p521.to_bytes().to_vec(),
+            p521.public_key().to_sec1_point(false).as_bytes().to_vec(),
+        ),
+    ] {
+        let mut session = open_scp03_session(&tc);
+        session
+            .put_key_ec_private(key, &scalar, curve, 0)
+            .unwrap_or_else(|e| panic!("import {curve:?}: {e}"));
+        scp11b_auth_and_reset(
+            session.into_connection(),
+            key,
+            pk,
+            &format!("imported {curve:?}"),
+        );
+    }
     invalidate_scp11b_params();
 }
 

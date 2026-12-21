@@ -45,6 +45,7 @@ log = { workspace = true, features = ["std"] }
 elliptic-curve = { workspace = true, features = ["pkcs8", "sec1"] }
 p256 = { workspace = true, features = ["pkcs8", "ecdsa"] }
 p384 = { workspace = true, features = ["pkcs8", "ecdsa"] }
+p521 = { workspace = true, features = ["pkcs8", "ecdsa"] }
 rsa.workspace = true
 ed25519-dalek = { workspace = true, features = ["alloc", "pkcs8"] }
 sha2 = { workspace = true, features = ["oid"] }
@@ -59,6 +60,7 @@ serde_json = { workspace = true, features = ["preserve_order"] }
 ctrlc.workspace = true
 flate2.workspace = true
 pkcs8.workspace = true
+sec1.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell"] }

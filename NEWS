@@ -1,4 +1,9 @@
-* Version 6.0.0-beta.1
+* Version 6.0.0-beta.2 (unreleased)
+ ** Security Domain: Support SECP384R1, SECP521R1, BrainpoolP384R1 and BrainpoolP512R1 SCP11 keys on YubiKey firmware 5.8.1 or later, for key generation, key import and SCP11 authentication.
+ ** CLI: Add "--curve" to "sd keys generate", and write the generated public key as PEM again, as in 5.x.
+ ** CLI: Accept SEC1 and PKCS#8 EC private keys on all supported curves for "sd keys import" and "--scp", and verify P-521 signatures in SCP11 certificate chains.
+
+* Version 6.0.0-beta.1 (released 2026-12-09)
  ** CLI: Restore 5.x short options that were changed or dropped: "otp chalresp -t/-T", "otp calculate -T", "otp settings -A", "oath -r", "list -r", and "openpgp access change-reset-code/unblock-pin -r".
  ** CLI: Restore extended help descriptions and examples, and standardize command summaries, uppercase help placeholders, option value names, confirmation prompts, abort messages, status messages on stderr, and the lowercase "error:" prefix.
  ** CLI: Show the default credentials after "piv reset" and "openpgp reset".

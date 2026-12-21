@@ -691,10 +691,11 @@ fn scp11_key_params_from_py(
     let sk_oce: Option<Vec<u8>> = if sk_oce_obj.is_none() {
         None
     } else {
+        let key_size: usize = sk_oce_obj.getattr("key_size")?.extract()?;
         let numbers = sk_oce_obj.call_method0("private_numbers")?;
         let private_value = numbers.getattr("private_value")?;
         let bytes: Vec<u8> = private_value
-            .call_method1("to_bytes", (32usize, "big"))?
+            .call_method1("to_bytes", (key_size.div_ceil(8), "big"))?
             .extract()?;
         Some(bytes)
     };
@@ -721,19 +722,14 @@ fn scp11_key_params_from_py(
     };
 
     match sk_oce {
-        Some(sk) => {
-            let sk_arr: [u8; 32] = sk.as_slice().try_into().map_err(|_| {
-                pyo3::exceptions::PyValueError::new_err("sk_oce_ecka must be 32 bytes")
-            })?;
-            Ok(yubikit::smartcard::ScpKeyParams::Scp11ac {
-                kid,
-                kvn,
-                pk_sd_ecka: pk_bytes,
-                sk_oce_ecka: sk_arr,
-                certificates: cert_ders,
-                oce_ref,
-            })
-        }
+        Some(sk) => Ok(yubikit::smartcard::ScpKeyParams::Scp11ac {
+            kid,
+            kvn,
+            pk_sd_ecka: pk_bytes,
+            sk_oce_ecka: sk,
+            certificates: cert_ders,
+            oce_ref,
+        }),
         None => Ok(yubikit::smartcard::ScpKeyParams::Scp11b {
             kid,
             kvn,

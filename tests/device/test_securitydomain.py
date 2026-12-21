@@ -112,6 +112,10 @@ def _load_scp11_keys(session, kid, kvn):
     )
 
 
+def _supports_extended_curves(info):
+    return info.version >= (5, 8, 1)
+
+
 class TestScp11:
     @pytest.fixture(autouse=True)
     def preconditions(self, info, transport):
@@ -148,7 +152,7 @@ class TestScp11:
     @pytest.mark.parametrize(
         "operation", ("generate", "import_private", "import_public")
     )
-    def test_curve_support(self, curve_session, curve_key, operation, curve):
+    def test_curve_support(self, info, curve_session, curve_key, operation, curve):
         def provision():
             if operation == "generate":
                 return curve_session.generate_ec_key(curve_key, curve)
@@ -160,14 +164,19 @@ class TestScp11:
             )
             curve_session.put_key(curve_key, key)
 
-        if curve == Curve.SECP256R1:
+        if curve == Curve.BrainpoolP256R1:
+            with pytest.raises(NotSupportedError):
+                provision()
+            assert curve_key not in curve_session.get_key_information()
+        elif curve == Curve.SECP256R1 or _supports_extended_curves(info):
             public_key = provision()
             if operation == "generate":
-                assert isinstance(public_key.curve, ec.SECP256R1)
+                assert isinstance(public_key.curve, type(curve._curve))
             assert curve_key in curve_session.get_key_information()
         else:
-            with pytest.raises(NotSupportedError, match="Only P-256 EC keys"):
+            with pytest.raises(ApduError) as exc:
                 provision()
+            assert exc.value.sw == SW.INCORRECT_PARAMETERS
             assert curve_key not in curve_session.get_key_information()
 
     @pytest.mark.parametrize(
@@ -175,9 +184,11 @@ class TestScp11:
         [curve for curve in Curve if curve != Curve.SECP256R1],
         ids=lambda curve: curve.name,
     )
-    def test_other_curve_generation_rejected_by_device(
-        self, session, ccid_connection, curve
+    def test_unsupported_curve_generation_rejected_by_device(
+        self, info, session, ccid_connection, curve
     ):
+        if curve != Curve.BrainpoolP256R1 and _supports_extended_curves(info):
+            pytest.skip("Curve is supported by this YubiKey")
         keys = session.get_key_information()
         ref = next(
             (
@@ -214,6 +225,33 @@ class TestScp11:
                         0,
                         Tlv(0xD0, bytes([ref.kid])) + Tlv(0xD2, bytes([ref.kvn])),
                     )
+
+    @condition.min_version(5, 8, 1)
+    @pytest.mark.parametrize(
+        "curve",
+        [
+            Curve.SECP384R1,
+            Curve.SECP521R1,
+            Curve.BrainpoolP384R1,
+            Curve.BrainpoolP512R1,
+        ],
+        ids=lambda curve: curve.name,
+    )
+    @pytest.mark.parametrize("operation", ("generate", "import_private"))
+    def test_scp11b_extended_curves(self, ccid_connection, session, curve, operation):
+        with session:
+            session.authenticate(Scp03KeyParams())
+            ref = KeyRef(0x13, 0x2)
+            if operation == "generate":
+                pk = session.generate_ec_key(ref, curve)
+            else:
+                sk = ec.generate_private_key(curve._curve)
+                session.put_key(ref, sk)
+                pk = sk.public_key()
+
+        with SecurityDomainSession(ccid_connection) as new_session:
+            new_session.authenticate(Scp11KeyParams(ref, pk))
+            new_session.reset()
 
     def test_scp11b_ok(self, session):
         ref = KeyRef(0x13, 0x1)

@@ -7,8 +7,9 @@ use x509_cert::der::{Decode, Encode};
 use yubikit::core::Transport;
 use yubikit::device::YubiKeyDevice;
 use yubikit::management::Capability;
-use yubikit::securitydomain::{KeyRef, SecurityDomainSession};
+use yubikit::securitydomain::{Curve, KeyRef, SecurityDomainSession};
 use yubikit::smartcard::{ScpKeyParams, SmartCardConnection, SmartCardProtocol};
+use zeroize::Zeroizing;
 
 use crate::util::{
     format_session_error, format_smartcard_connection_error, load_key_file, parse_hex_u8,
@@ -20,8 +21,8 @@ use crate::util::{
 pub struct ScpParams {
     /// SCP03 keys: (K-ENC, K-MAC, K-DEK?)
     pub scp03_keys: Option<(Vec<u8>, Vec<u8>, Option<Vec<u8>>)>,
-    /// SCP11 private key (raw 32-byte scalar)
-    pub scp11_private_key: Option<Vec<u8>>,
+    /// SCP11 private key (raw scalar, zero-padded to the curve size)
+    pub scp11_private_key: Option<Zeroizing<Vec<u8>>>,
     /// SCP11 certificate chain (DER)
     pub scp11_certificates: Vec<Vec<u8>>,
     /// Card key reference (kid, kvn)
@@ -121,7 +122,7 @@ pub fn parse_scp_params(input: ScpInputs<'_>) -> Result<ScpParams> {
         let data = read_file_or_stdin(path)?;
         let file = load_key_file(&data, input.scp_password)?;
         if let Some(der) = file.private_key {
-            params.scp11_private_key = Some(extract_ec_private_key(&der)?);
+            params.scp11_private_key = Some(parse_ec_private_key(&der)?.1);
         }
         params.scp11_certificates.extend(file.certificates);
     }
@@ -181,10 +182,7 @@ pub fn resolve_scp(
             kid,
             kvn,
             pk_sd_ecka: pk,
-            sk_oce_ecka: sk
-                .as_slice()
-                .try_into()
-                .map_err(|_| anyhow!("SCP11 OCE private key must be 32 bytes."))?,
+            sk_oce_ecka: sk.to_vec(),
             certificates: params.scp11_certificates.clone(),
             oce_ref: params.oce_ref,
         }));
@@ -360,10 +358,13 @@ fn verify_certificate_signature(cert: &Certificate, parent: &Certificate) -> Res
             if let Ok(key) = p256::ecdsa::VerifyingKey::from_public_key_der(&public_key) {
                 let signature = p256::ecdsa::Signature::from_der(signature)?;
                 key.verify_prehash(&digest, &signature)?;
-            } else {
-                let key = p384::ecdsa::VerifyingKey::from_public_key_der(&public_key)
-                    .map_err(|e| anyhow!("Unsupported ECDSA certificate issuer key: {e}"))?;
+            } else if let Ok(key) = p384::ecdsa::VerifyingKey::from_public_key_der(&public_key) {
                 let signature = p384::ecdsa::Signature::from_der(signature)?;
+                key.verify_prehash(&digest, &signature)?;
+            } else {
+                let key = p521::ecdsa::VerifyingKey::from_public_key_der(&public_key)
+                    .map_err(|e| anyhow!("Unsupported ECDSA certificate issuer key: {e}"))?;
+                let signature = p521::ecdsa::Signature::from_der(signature)?;
                 key.verify_prehash(&digest, &signature)?;
             }
         }
@@ -468,9 +469,7 @@ fn extract_ec_pubkey_from_cert(cert_der: &[u8]) -> Result<Vec<u8>> {
 
     let pk_bytes = &cert_der[bs_start + 1..bs_end];
 
-    if (pk_bytes.len() == 65 && pk_bytes[0] == 0x04)
-        || (pk_bytes.len() == 33 && (pk_bytes[0] == 0x02 || pk_bytes[0] == 0x03))
-    {
+    if Curve::from_public_key_bytes(pk_bytes).is_some() {
         Ok(pk_bytes.to_vec())
     } else {
         Err(anyhow!(
@@ -538,23 +537,57 @@ fn parse_der_length(data: &[u8], pos: usize) -> Result<(usize, usize)> {
     }
 }
 
-fn extract_ec_private_key(der: &[u8]) -> Result<Vec<u8>> {
-    use elliptic_curve::SecretKey;
-    use elliptic_curve::pkcs8::DecodePrivateKey;
+/// Map a named curve OID to a Security Domain [`Curve`].
+pub(crate) fn sd_curve_from_oid(oid: &pkcs8::ObjectIdentifier) -> Option<Curve> {
+    [
+        Curve::Secp256r1,
+        Curve::Secp384r1,
+        Curve::Secp521r1,
+        Curve::BrainpoolP256r1,
+        Curve::BrainpoolP384r1,
+        Curve::BrainpoolP512r1,
+    ]
+    .into_iter()
+    .find(|curve| curve.oid() == oid.as_bytes())
+}
 
-    if let Ok(sk) = SecretKey::<p256::NistP256>::from_pkcs8_der(der) {
-        return Ok(sk.to_bytes().as_slice().to_vec());
-    }
-    if let Ok(sk) = SecretKey::<p256::NistP256>::from_sec1_der(der) {
-        return Ok(sk.to_bytes().as_slice().to_vec());
-    }
+/// Parse a PKCS#8 or SEC1 DER EC private key into its curve and raw scalar,
+/// zero-padded to the curve size.
+pub(crate) fn parse_ec_private_key(der: &[u8]) -> Result<(Curve, Zeroizing<Vec<u8>>)> {
+    use pkcs8::PrivateKeyInfoRef;
 
-    for i in 0..der.len().saturating_sub(33) {
-        if der[i] == 0x04 && der[i + 1] == 0x20 {
-            return Ok(der[i + 2..i + 34].to_vec());
+    const EC_PUBLIC_KEY_OID: pkcs8::ObjectIdentifier =
+        pkcs8::ObjectIdentifier::new_unwrap("1.2.840.10045.2.1");
+
+    let (pkcs8_curve, sec1_der) = match PrivateKeyInfoRef::from_der(der) {
+        Ok(info) => {
+            if info.algorithm.oid != EC_PUBLIC_KEY_OID {
+                return Err(anyhow!("Private key is not an EC key."));
+            }
+            let curve = info
+                .algorithm
+                .parameters_oid()
+                .map_err(|_| anyhow!("Missing EC curve parameters in private key."))?;
+            (Some(curve), info.private_key.as_bytes())
         }
+        Err(_) => (None, der),
+    };
+    let key = sec1::EcPrivateKey::from_der(sec1_der)
+        .map_err(|_| anyhow!("Could not parse EC private key."))?;
+    let oid = pkcs8_curve
+        .or_else(|| key.parameters.and_then(|p| p.named_curve()))
+        .ok_or_else(|| anyhow!("Missing EC curve parameters in private key."))?;
+    let curve =
+        sd_curve_from_oid(&oid).ok_or_else(|| anyhow!("Unsupported EC curve (OID: {oid})."))?;
+    let len = curve.scalar_len();
+    let scalar = key.private_key;
+    let unpadded = &scalar[scalar.iter().take_while(|&&b| b == 0).count()..];
+    if unpadded.is_empty() || unpadded.len() > len {
+        return Err(anyhow!("Invalid {curve:?} private key."));
     }
-    Err(anyhow!("Could not extract EC private key from DER."))
+    let mut padded = Zeroizing::new(vec![0; len]);
+    padded[len - unpadded.len()..].copy_from_slice(unpadded);
+    Ok((curve, padded))
 }
 
 #[cfg(test)]
@@ -607,11 +640,75 @@ mod tests {
         })
     }
 
+    fn ec_private_key_ders(curve_oid: &str, scalar: &[u8]) -> (Vec<u8>, Vec<u8>) {
+        use x509_cert::der::asn1::OctetStringRef;
+        use x509_cert::spki::AlgorithmIdentifier;
+
+        let oid: pkcs8::ObjectIdentifier = curve_oid.parse().unwrap();
+        let sec1_der = |parameters| {
+            sec1::EcPrivateKey {
+                private_key: scalar,
+                parameters,
+                public_key: None,
+            }
+            .to_der()
+            .unwrap()
+        };
+        let inner = sec1_der(None);
+        let pkcs8 = pkcs8::PrivateKeyInfoRef::new(
+            AlgorithmIdentifier {
+                oid: "1.2.840.10045.2.1".parse().unwrap(),
+                parameters: Some((&oid).into()),
+            },
+            OctetStringRef::new(&inner).unwrap(),
+        )
+        .to_der()
+        .unwrap();
+        (pkcs8, sec1_der(Some(sec1::EcParameters::NamedCurve(oid))))
+    }
+
+    #[test]
+    fn parses_ec_private_keys_for_all_sd_curves() {
+        for (oid, curve) in [
+            ("1.2.840.10045.3.1.7", Curve::Secp256r1),
+            ("1.3.132.0.34", Curve::Secp384r1),
+            ("1.3.132.0.35", Curve::Secp521r1),
+            ("1.3.36.3.3.2.8.1.1.11", Curve::BrainpoolP384r1),
+            ("1.3.36.3.3.2.8.1.1.13", Curve::BrainpoolP512r1),
+        ] {
+            let len = curve.scalar_len();
+            let mut expected = vec![0x5a; len];
+            expected[0] = 0;
+            for scalar in [&expected[..], &expected[1..]] {
+                let (pkcs8, sec1) = ec_private_key_ders(oid, scalar);
+                for der in [pkcs8, sec1] {
+                    let (parsed_curve, parsed) = parse_ec_private_key(&der).unwrap();
+                    assert_eq!(parsed_curve, curve);
+                    assert_eq!(parsed.as_slice(), expected.as_slice());
+                }
+            }
+            let (pkcs8, _) = ec_private_key_ders(oid, &vec![1; len + 1]);
+            assert!(parse_ec_private_key(&pkcs8).is_err());
+        }
+        let (pkcs8, sec1) = ec_private_key_ders("1.3.132.0.10", &[1; 32]);
+        assert!(parse_ec_private_key(&pkcs8).is_err());
+        assert!(parse_ec_private_key(&sec1).is_err());
+    }
+
+    #[test]
+    fn parses_ec_private_key_fixtures() {
+        let der = include_bytes!("../tests/fixtures/ec_p384_key.der");
+        assert_eq!(parse_ec_private_key(der).unwrap().0, Curve::Secp384r1);
+        let der = include_bytes!("../tests/fixtures/ec_p256_key.der");
+        assert_eq!(parse_ec_private_key(der).unwrap().0, Curve::Secp256r1);
+    }
+
     #[test]
     fn verifies_rustcrypto_certificate_signatures() {
         for pem in [
             include_str!("../tests/fixtures/ec_p256_cert.pem"),
             include_str!("../tests/fixtures/ec_p384_cert.pem"),
+            include_str!("../tests/fixtures/ec_p521_cert.pem"),
             include_str!("../tests/fixtures/rsa_2048_cert.pem"),
         ] {
             let cert = Certificate::from_der(&ykman::pki::pem_decode(pem).unwrap()).unwrap();
@@ -826,7 +923,7 @@ mod tests {
             },
             ScpParams {
                 sd_ref: Some((0x11, 1)),
-                scp11_private_key: Some(vec![1; 32]),
+                scp11_private_key: Some(Zeroizing::new(vec![1; 32])),
                 ..Default::default()
             },
             ScpParams::default(),

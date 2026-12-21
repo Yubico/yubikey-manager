@@ -1,6 +1,6 @@
 Third-party licenses for ykman
 ================================
-Apache License 2.0 (244 crates)
+Apache License 2.0 (246 crates)
 MIT License (30 crates)
 BSD 3-Clause "New" or "Revised" License (3 crates)
 Mozilla Public License 2.0 (2 crates)
@@ -2994,7 +2994,7 @@ limitations under the License.
 --------------------------------------------------------------------------------
 Apache License 2.0 (Apache-2.0)
 Used by:
-  - ecdsa 0.17.0
+  - ecdsa 0.17.1
   - ed25519 3.0.0
   - rfc6979 0.6.0
 --------------------------------------------------------------------------------
@@ -4727,6 +4727,7 @@ Used by:
   - block-buffer 0.12.2
   - block-padding 0.3.3
   - block-padding 0.4.2
+  - bp384 0.14.0
   - cbc 0.1.2
   - cbc 0.2.1
   - chacha20 0.10.2
@@ -4757,6 +4758,7 @@ Used by:
   - keccak 0.2.2
   - p256 0.14.0
   - p384 0.14.0
+  - p521 0.14.1
   - pbkdf2 0.13.0
   - pem-rfc7468 1.0.0
   - pkcs12 0.2.0-rc.0

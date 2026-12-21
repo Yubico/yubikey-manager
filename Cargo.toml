@@ -16,6 +16,7 @@ ykman = { version = "1.0.0-beta.1.dev.0", path = "crates/ykman", default-feature
 # Cryptography
 aes = "0.9.4"
 aes-gcm = "0.11"
+bp384 = { version = "0.14", default-features = false, features = ["arithmetic"] }
 cbc = { version = "0.2", features = ["alloc"] }
 cipher = "0.5"
 cmac = "0.8"
@@ -28,9 +29,13 @@ hmac = "0.13"
 k256 = { version = "0.14", features = ["ecdsa"] }
 p256 = { version = "0.14", features = ["ecdh", "ecdsa"] }
 p384 = { version = "0.14", features = ["ecdh", "ecdsa"] }
+p521 = { version = "0.14", features = ["ecdh", "ecdsa"] }
 pbkdf2 = { version = "0.13", features = ["hmac"] }
 pkcs8 = { version = "0.11", features = ["encryption", "pem"] }
+primefield = "0.14"
+primeorder = "0.14"
 rsa = { version = "0.10", features = ["pkcs1v15"] }
+sec1 = { version = "0.8", features = ["der"] }
 sha1 = { version = "0.11", features = ["oid"] }
 sha2 = { version = "0.11", features = ["oid"] }
 sha3 = "0.12"

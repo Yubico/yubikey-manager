@@ -41,9 +41,13 @@ shake.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 subtle.workspace = true
-elliptic-curve.workspace = true
+elliptic-curve = { workspace = true, features = ["arithmetic", "ecdh"] }
 p256.workspace = true
 p384.workspace = true
+p521.workspace = true
+bp384.workspace = true
+primefield.workspace = true
+primeorder.workspace = true
 rsa.workspace = true
 des.workspace = true
 flate2.workspace = true

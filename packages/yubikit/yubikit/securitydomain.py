@@ -36,7 +36,12 @@ logger = logging.getLogger(__name__)
 
 @unique
 class Curve(IntEnum):
-    """Curve identifiers; only SECP256R1 is supported for generation and import."""
+    """Curve identifiers.
+
+    SECP256R1 is supported on all YubiKeys with SCP11. SECP384R1, SECP521R1,
+    BrainpoolP384R1 and BrainpoolP512R1 require YubiKey firmware 5.8.1 or later.
+    BrainpoolP256R1 is not supported.
+    """
 
     SECP256R1 = 0x00
     SECP384R1 = 0x01
@@ -49,9 +54,12 @@ class Curve(IntEnum):
     def _from_key(
         cls, key: ec.EllipticCurvePrivateKey | ec.EllipticCurvePublicKey
     ) -> Curve:
-        if not isinstance(key.curve, ec.SECP256R1):
-            raise NotSupportedError("Only P-256 EC keys are supported")
-        return cls.SECP256R1
+        for curve in cls:
+            if curve != cls.BrainpoolP256R1 and isinstance(
+                key.curve, type(curve._curve)
+            ):
+                return curve
+        raise NotSupportedError(f"Unsupported EC curve: {key.curve.name}")
 
     @property
     def _curve(self) -> ec.EllipticCurve:
@@ -193,7 +201,7 @@ class SecurityDomainSession(Session):
         """Generate a new SCP11 key.
 
         Requires OCE verification.
-        Only P-256 is supported.
+        Curves other than SECP256R1 require YubiKey firmware 5.8.1 or later.
 
         Use replace_kvn to replace an existing key.
         """
@@ -217,7 +225,8 @@ class SecurityDomainSession(Session):
         Requires OCE verification.
 
         The value of the sk argument should match the SCP type as defined by the KID.
-        Only P-256 EC keys are supported.
+        EC keys must use a supported Curve; curves other than SECP256R1 require
+        YubiKey firmware 5.8.1 or later.
         Use replace_kvn to replace an existing key.
         """
         logger.debug(f"Importing key into {key} of type {type(sk)}")

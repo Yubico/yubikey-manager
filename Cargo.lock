@@ -291,6 +291,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bp384"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bc61f3a96b44a33fbb971e9917b81f4207d6dae9a6b0715845c785a48e73d9c2"
+dependencies = [
+ "elliptic-curve",
+ "primefield",
+ "primeorder",
+]
+
+[[package]]
 name = "bstr"
 version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -865,9 +876,9 @@ checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
 
 [[package]]
 name = "ecdsa"
-version = "0.17.0"
+version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c0681a4fc24c767085329728d8dfba959af91228aa4610cca4f8ce317ba46ae0"
+checksum = "b31635845eb6b8be1cc614f7362b617641f5cac177e88da15cc759461c832d53"
 dependencies = [
  "der",
  "digest 0.11.3",
@@ -1770,6 +1781,20 @@ dependencies = [
  "ecdsa",
  "elliptic-curve",
  "fiat-crypto",
+ "primefield",
+ "primeorder",
+ "sha2 0.11.3",
+]
+
+[[package]]
+name = "p521"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8e6634cd83c1e13e476d1ffefb06c9c070ec60c3f556cd6f5191fe495759dc08"
+dependencies = [
+ "base16ct",
+ "ecdsa",
+ "elliptic-curve",
  "primefield",
  "primeorder",
  "sha2 0.11.3",
@@ -3561,6 +3586,7 @@ dependencies = [
  "log",
  "p256",
  "p384",
+ "p521",
  "pbkdf2",
  "pkcs8",
  "portable-pty",
@@ -3569,6 +3595,7 @@ dependencies = [
  "rpassword",
  "rsa",
  "rstest",
+ "sec1",
  "serde",
  "serde_json",
  "sha1",
@@ -3612,6 +3639,7 @@ dependencies = [
  "aes-gcm",
  "base32",
  "base64 0.22.1",
+ "bp384",
  "cbc 0.2.1",
  "cipher 0.5.2",
  "cmac",
@@ -3632,8 +3660,11 @@ dependencies = [
  "ml-kem",
  "p256",
  "p384",
+ "p521",
  "pbkdf2",
  "pcsc",
+ "primefield",
+ "primeorder",
  "rsa",
  "rstest",
  "serde",
