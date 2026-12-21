@@ -2,6 +2,11 @@
  ** Security Domain: Support SECP384R1, SECP521R1, BrainpoolP384R1 and BrainpoolP512R1 SCP11 keys on YubiKey firmware 5.8.1 or later, for key generation, key import and SCP11 authentication.
  ** CLI: Add "--curve" to "sd keys generate", and write the generated public key as PEM again, as in 5.x.
  ** CLI: Accept SEC1 and PKCS#8 EC private keys on all supported curves for "sd keys import" and "--scp", and verify P-521 signatures in SCP11 certificate chains.
+ ** CLI: Show the key algorithm of each passkey in "fido credentials list", including a "key_algorithm" column in CSV output.
+ ** CLI: Check whether the YubiKey supports a command before prompting for PINs, passwords or confirmation, so unsupported operations in "oath", "piv", "openpgp", "hsmauth" and "config reset" fail early with a clear error. Prompts now fail on end of input instead of retrying.
+ ** CLI: Show a clear error when "hsmauth credentials change-password" is used on a YubiKey that doesn't support it.
+ ** Library: Add public minimum firmware version constants for OATH, OpenPGP, PIV and YubiHSM Auth features.
+ ** Python SDK: Build yubikit wheels for CPython 3.11 to 3.15 on all platforms.
 
 * Version 6.0.0-beta.1 (released 2026-12-09)
  ** CLI: Restore 5.x short options that were changed or dropped: "otp chalresp -t/-T", "otp calculate -T", "otp settings -A", "oath -r", "list -r", and "openpgp access change-reset-code/unblock-pin -r".
