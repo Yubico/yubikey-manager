@@ -85,7 +85,7 @@ pyo3 = { version = "0.30", features = ["extension-module"] }
 
 # CLI
 p12-keystore = "0.4"
-rpassword = "7"
+rpassword = "8"
 terminal_size = "0.4"
 
 # Testing
