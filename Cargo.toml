@@ -41,7 +41,7 @@ x25519-dalek = { version = "3", features = ["static_secrets"] }
 zeroize = { version = "1", features = ["derive"] }
 
 # Serialization
-base32 = "0.5"
+base32 = "1.0"
 base64 = "0.22"
 hex = "0.4"
 quick-xml = "0.42"
